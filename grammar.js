@@ -1265,6 +1265,11 @@ module.exports = grammar({
     // after a modifier keyword or an annotation's arguments no
     // annotation's arguments can open, so the `(` is the names'.
     $._annotation_arguments_may_follow,
+    // §6.28 — empty token before a statement's first name that only
+    // trivia follows on its line and a literal after the line break
+    // (`foo` then `1`), which makes the name the whole statement: a
+    // parenthesis-free call takes no first argument from the next line.
+    $._name_statement_start,
     // Never referenced by a rule: valid only during error recovery, when
     // the scanner must not emit context-sensitive tokens.
     $._error_sentinel,
@@ -1473,8 +1478,11 @@ module.exports = grammar({
     // statement whose receiver is one name and whose first argument is
     // a literal that is the whole argument, a closure or a named argument,
     // which no other statement starts with, so it needs no scanner token.
-    // The other forms are aliased to it: a dotted receiver, and a first
-    // argument that is a `new`, an array type, a name, such a call in
+    // A literal on the line after the name is the next statement: there
+    // the scanner emits `_name_statement_start` before the name, which
+    // `expression_statement` takes (§6.28), so that a call's form costs
+    // no token. The other forms are aliased to it: a dotted receiver, and
+    // a first argument that is a `new`, an array type, a name, such a call in
     // parentheses or a literal that the argument goes on past
     // (`println 'a' + b`), in `_path_command_chain`, and a call that is a
     // value in `_value_command_chain`. After a comma an argument is a named
@@ -2667,10 +2675,12 @@ module.exports = grammar({
     // - `final x` followed by a line that starts with an identifier
     //   reads `x` as the type and that identifier as the name. `y = 2`
     //   becomes `final x y = 2`, the same resolution modifier-only
-    //   fields get (`static x` then `y = 1`). A typed declaration on that
-    //   line is one of its own: `final x` then `String s`,
-    //   `String s = 'a'` or `String s = y -> z` declares `x` and `s`, as
-    //   the scanner emits `_declaration_start` there (§6.21).
+    //   fields get (`static x` then `y = 1`), and `foo` before a literal
+    //   line is still the name (`final x` then `foo` then `1`, §6.28).
+    //   A typed declaration on that line is one of its own: `final x`
+    //   then `String s`, `String s = 'a'` or `String s = y -> z` declares
+    //   `x` and `s`, as the scanner emits `_declaration_start` there
+    //   (§6.21).
     // - `final String name` followed by a line reading `foo() { }` is
     //   `final String` followed by the method `name foo() { }`. A
     //   method with a body outranks the blank form, so that
@@ -2704,24 +2714,29 @@ module.exports = grammar({
       ),
       // A statement may follow `final Type`, a declaration of `Type`, so
       // the scanner may emit `_command_statement_start` before the name
-      // (§6.14); `final String s new Foo()` still declares `s`.
+      // (§6.14) or `_name_statement_start` (§6.28); `final String s new
+      // Foo()` and `final String s` then `1` still declare `s`.
       weighted(2, seq(
         repeat($.annotation),
         finalModifier($),
         field('type', $._type),
-        optional($._command_statement_start),
+        optional(choice($._command_statement_start, $._name_statement_start)),
         field('name', $.identifier),
       )),
       // With more names the blank final weighs what the typed form with an
       // initializer does. A later name's value may hold a lambda
       // (`final String a, b = (x) -> y`), which LAMBDA_WEIGHT ranks against
       // that weight: at 2, `{ final String a, b = (T) (x, y) -> z }` tied
-      // the closure with two parameters, and the declaration won.
+      // the closure with two parameters, and the declaration won. The
+      // scanner never emits `_name_statement_start` before a list of names,
+      // as it needs a literal after the name, but taking it as the form
+      // above does keeps the two forms' states shared: without it the
+      // parser has 12 more.
       weighted(TYPED_LOCAL_WEIGHT, seq(
         repeat($.annotation),
         finalModifier($),
         field('type', $._type),
-        optional($._command_statement_start),
+        optional(choice($._command_statement_start, $._name_statement_start)),
         field('name', $.identifier),
         repeat1(seq(',', $._typed_declarator)),
       )),
@@ -3180,9 +3195,14 @@ module.exports = grammar({
     // The form is limited to the start of a statement. Inside an
     // expression it would take `b = 1` out of `a + b = 1`, which the
     // operator precedence reads as `(a + b) = 1`.
+    //
+    // §6.28 — a name that ends its line before a literal on the next one
+    // is a statement of its own, which `_name_statement_start` opens: the
+    // literal is not `command_chain`'s first argument.
     expression_statement: $ => choice(
       $._expression,
       alias($._statement_assignment, $.assignment_expression),
+      seq($._name_statement_start, $.identifier),
     ),
 
     _statement_assignment: $ => prec.right(PREC.ASSIGN, seq(

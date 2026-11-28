@@ -48,8 +48,11 @@
 // statement's first name decides with COMMAND_STATEMENT_START; §6.22
 // STATEMENT_BLOCK_END, an empty token after the `}` of a block that opens a
 // statement, decided as LAMBDA_BODY_END is where a statement may follow;
-// and §6.23 JUMP_STATEMENT_END, an empty token after `return`, `break` or
-// `continue` where a line break follows on the keyword's line.
+// §6.23 JUMP_STATEMENT_END, an empty token after `return`, `break` or
+// `continue` where a line break follows on the keyword's line; and §6.28
+// NAME_STATEMENT_START, an empty token before a statement's first name that
+// ends its line before a literal on the next one, which makes the name the
+// whole statement.
 // UNTERMINATED_COMMENT (§6.6) is an empty token at the
 // first `/*` that has no `*/`, and carries the scanner's state; §6.19
 // emits it after such a `}` as well, and §6.23 after `return`, `break` or
@@ -75,10 +78,10 @@
 // CAST_TYPE_ARGUMENTS_OPEN, TYPE_ARGUMENTS_OPEN, NOT_IN, LAMBDA_START, BARE_LAMBDA_START,
 // LAMBDA_BODY_END, LAMBDA_BODY_REREAD, MULTI_ASSIGNMENT_COMMA, DECLARATION_START, STATEMENT_BLOCK_END,
 // JUMP_STATEMENT_END, ANNOTATION_TYPE_AT, MULTI_ASSIGNMENT_OPEN,
-// COMMAND_KEY_VALUE_START and the STRING_BODY check are suppressed. The keywords
-// `record`, `trait`, `sealed`, `var`, `yield`, `in` and `as` are still
-// decided there, by the same look-aheads, as are the comments,
-// UNTERMINATED_COMMENT and SLASHY_STRING_START. The order in which the scan
+// COMMAND_KEY_VALUE_START, NAME_STATEMENT_START and the STRING_BODY check are
+// suppressed. The keywords `record`, `trait`, `sealed`, `var`, `yield`, `in`
+// and `as` are still decided there, by the same look-aheads, as are the
+// comments, UNTERMINATED_COMMENT and SLASHY_STRING_START. The order in which the scan
 // function tries the decisions is described above it.
 //
 // Four bits of state: `Scanner.no_comment_close_ahead` (§6.6),
@@ -164,6 +167,7 @@ enum TokenType {
     MULTI_ASSIGNMENT_OPEN,
     COMMAND_KEY_VALUE_START,
     ANNOTATION_ARGUMENTS_MAY_FOLLOW,
+    NAME_STATEMENT_START,
     ERROR_SENTINEL,
 };
 
@@ -2806,7 +2810,9 @@ static bool skip_number(TSLexer *lexer) {
 // argument before a `!` that negates. Where
 // the argument is the literal alone, the grammar's literal form reads the
 // same tree without the token, in fewer steps: with the token, code made
-// only of `foo "a"` lines took about a quarter longer to parse.
+// only of `foo "a"` lines took about a quarter longer to parse. A literal
+// on the line after the receiver is no argument at all: NAME_STATEMENT_START
+// decides it at the line break (§6.28).
 static bool literal_argument_goes_on(TSLexer *lexer, bool no_close_ahead) {
     bool crossed_line = false;
     bool slash = false;
@@ -2996,14 +3002,26 @@ static bool skip_line_extras(
 // The same across lines: Groovy's trivia (whitespace, line breaks, line
 // escapes and comments) and the form feeds and vertical tabs of the
 // grammar's extras. A `/` that opens no comment is consumed and sets
-// `*slash`.
-static bool skip_extras(TSLexer *lexer, bool no_close_ahead, bool *slash) {
+// `*slash`. `crossed_line`, when not NULL, is set once a line break outside
+// a block comment is skipped, and `form_feed` once a form feed or a vertical
+// tab is.
+static bool skip_extras(
+    TSLexer *lexer,
+    bool no_close_ahead,
+    bool *crossed_line,
+    bool *form_feed,
+    bool *slash
+) {
     for (;;) {
-        if (!skip_header_trivia(lexer, true, no_close_ahead, NULL, slash)) {
+        if (!skip_header_trivia(lexer, true, no_close_ahead, crossed_line,
+                                slash)) {
             return false;
         }
         if (*slash || (lexer->lookahead != '\f' && lexer->lookahead != '\v')) {
             return true;
+        }
+        if (form_feed != NULL) {
+            *form_feed = true;
         }
         advance(lexer);
     }
@@ -3107,7 +3125,7 @@ static bool next_line_continues(
 ) {
     int32_t c = lexer->lookahead;
     if (slash) {
-        return c == '=' || !slashy_line_follows(lexer);
+        return !slashy_line_follows(lexer);
     }
     if (lexer->eof(lexer)) {
         return false;
@@ -3180,7 +3198,7 @@ static bool declaration_end_follows(
     for (; *items < DECLARATION_LOOKAHEAD_ITEMS; (*items)++) {
         bool slash = false;
         if (header) {
-            if (!skip_extras(lexer, no_close_ahead, &slash) || slash) {
+            if (!skip_extras(lexer, no_close_ahead, NULL, NULL, &slash) || slash) {
                 return false;
             }
         } else if (!skip_line_extras(lexer, true, no_close_ahead, &slash)) {
@@ -3208,7 +3226,7 @@ static bool declaration_end_follows(
         }
         if (is_line_break(c)) {
             slash = false;
-            if (!skip_extras(lexer, no_close_ahead, &slash)) {
+            if (!skip_extras(lexer, no_close_ahead, NULL, NULL, &slash)) {
                 return false;
             }
             if (slash || lexer->lookahead != '=') {
@@ -3235,7 +3253,7 @@ static bool declaration_end_follows(
         }
         advance(lexer);
         slash = false;
-        if (!skip_extras(lexer, no_close_ahead, &slash) || slash
+        if (!skip_extras(lexer, no_close_ahead, NULL, NULL, &slash) || slash
             || !is_identifier_start(lexer->lookahead)) {
             return false;
         }
@@ -3483,6 +3501,78 @@ static bool scan_closure_call_start(
     }
 }
 
+// SPECIFICATION.md §6.28 — at the first token of the line after a
+// statement's first name, past Groovy's trivia, or after its `/` where
+// `slash`: whether it is a literal that `command_chain` would take as the
+// name's first argument. That is a number, a quoted string, `true`,
+// `false`, `null`, a dollar-slashy string, or a slashy string as the scan
+// function opens one on a later line after an expression
+// (`slashy_line_follows`), so that `foo` then `/ 2` stays a division.
+static bool literal_opens_next_line(TSLexer *lexer, bool slash) {
+    if (slash) {
+        return slashy_line_follows(lexer);
+    }
+    int32_t c = lexer->lookahead;
+    if (is_literal_start(c)) {
+        return true;
+    }
+    // Any other name, the most common next statement, is turned down at its
+    // first character, or at the first that no literal word has.
+    switch (c) {
+        case 't':
+            return consume_keyword(lexer, "true");
+        case 'f':
+            return consume_keyword(lexer, "false");
+        case 'n':
+            return consume_keyword(lexer, "null");
+        case '$':
+            advance(lexer);
+            return lexer->lookahead == '/';
+        default:
+            return false;
+    }
+}
+
+// SPECIFICATION.md §6.21, §6.28 — after a statement's first name and the
+// spaces after it, at a comment, a form feed, a vertical tab or a line
+// break. Groovy's trivia are skipped, block comments among them, whose line
+// breaks Groovy's lexer hides. Where the skip stays on the name's line, a
+// name after a type name (`declares`) is a declaration's
+// (`String /* c */ s`, DECLARATION_START). Where it crosses a line break
+// and `line_name`, a literal at the start of the next statement makes the
+// name a statement of its own: the empty NAME_STATEMENT_START, which
+// `expression_statement` takes, so that no parenthesis-free call takes the
+// literal (`foo` then `1`). Anything else decides nothing here:
+// `foo /* c */ 1` is the grammar's call. The scan function opens no slashy
+// string after a form feed or a vertical tab, which Groovy's lexer rejects
+// outside strings, so a `/` after either is no literal here (`foo` then
+// `\f/re/`).
+static bool scan_name_line_end(
+    TSLexer *lexer,
+    const bool *valid_symbols,
+    bool declares,
+    bool line_name,
+    bool no_close_ahead
+) {
+    bool crossed_line = false;
+    bool form_feed = false;
+    bool slash = false;
+    if (!skip_extras(lexer, no_close_ahead, &crossed_line, &form_feed,
+                     &slash)) {
+        return false;
+    }
+    if (!crossed_line) {
+        unsigned items = 0;
+        lexer->result_symbol = DECLARATION_START;
+        return declares && !slash
+            && declared_name_follows(lexer, &items, valid_symbols,
+                                     no_close_ahead);
+    }
+    lexer->result_symbol = NAME_STATEMENT_START;
+    return line_name && !(slash && form_feed)
+        && literal_opens_next_line(lexer, slash);
+}
+
 // SPECIFICATION.md §6.14 — decides at the first name of a statement,
 // before it, whether the statement is a parenthesis-free call whose
 // receiver is that name and whose first argument starts with `new`, is
@@ -3496,6 +3586,10 @@ static bool scan_closure_call_start(
 // the name. Deciding here rather than after the name keeps a comment
 // that opens the next line from hiding the line break: after `foo` and
 // `/* c */` on the next line the scanner no longer sees one.
+//
+// §6.28 — after the name and only trivia on its line, a line break before a
+// literal makes the name the whole statement (NAME_STATEMENT_START), so that
+// the grammar's literal form takes no argument from the next line.
 //
 // The same name may be a contextual keyword (§6.7, §6.13, §6.16) or start
 // an array type that is a value (§6.15), whose tokens are valid at a
@@ -3527,6 +3621,11 @@ static bool scan_statement_start(
     bool upper = is_upper_letter(lexer->lookahead);
     char word[sizeof "synchronized"];
     unsigned len = read_word(lexer, word, sizeof word);
+    // §5.7 — no token starts at the `$` of a dollar-slashy string, and a
+    // look-ahead past it would read the body for comments (`$/*.txt/$`).
+    if (opens_dollar_slashy(word, len, lexer)) {
+        return false;
+    }
     if (word_is(word, len, "record") && valid_symbols[RECORD_KEYWORD]) {
         lexer->result_symbol = RECORD_KEYWORD;
         return scan_record_header(lexer, no_close_ahead);
@@ -3550,8 +3649,8 @@ static bool scan_statement_start(
     bool as_word = word_is(word, len, "as");
     bool operator_word = as_word || word_is(word, len, "in");
     bool no_operand = lexer->lookahead == '.' || lexer->lookahead == '<';
-    if (is_contextual_word(word, len)
-        && contextual_word_may_start(word[0], valid_symbols)
+    bool contextual = is_contextual_word(word, len);
+    if (contextual && contextual_word_may_start(word[0], valid_symbols)
         && !(operator_word && no_operand)) {
         lexer->mark_end(lexer);
         return scan_contextual_word(lexer, word, len, valid_symbols,
@@ -3618,29 +3717,35 @@ static bool scan_statement_start(
                 wants_array && (capitalized || is_primitive_type(word, len)),
                 type_may_start, no_close_ahead);
     }
-    if (upper || is_primitive_type(word, len)) {
-        if (is_identifier_start(lexer->lookahead)) {
-            return scan_typed_statement_start(lexer, valid_symbols,
-                                              no_close_ahead);
-        }
-        // A comment, a form feed or a vertical tab before the name: only a
-        // declaration reads past one, as a call's first argument does not
-        // (§6.14).
-        int32_t c = lexer->lookahead;
-        if (c == '/' || c == '\f' || c == '\v') {
-            unsigned items = 0;
-            lexer->result_symbol = DECLARATION_START;
-            return valid_symbols[DECLARATION_START]
-                && declared_name_follows(lexer, &items, valid_symbols,
-                                         no_close_ahead);
-        }
+    bool typed = upper || is_primitive_type(word, len);
+    if (typed && is_identifier_start(lexer->lookahead)) {
+        return scan_typed_statement_start(lexer, valid_symbols,
+                                          no_close_ahead);
+    }
+    // A comment, a form feed, a vertical tab or a line break after the
+    // name, where no call's first argument starts: only a declaration reads
+    // past one on the line (§6.14), and a line that it ends may make the
+    // name the whole statement before a literal on the next line (§6.28).
+    // Not after `return`, `break` or `continue` on their line, where the
+    // name is the value or the label (§6.23), as before `{` (§6.24); and
+    // not for a word of §6.16, whose own token, valid after an expression,
+    // decides it from scratch, where a reparse that reuses the statement
+    // before reads the word in a state that lacks the token
+    // (`x = 1` then `in` then `1`).
+    int32_t c = lexer->lookahead;
+    if (c == '/' || c == '\f' || c == '\v' || is_line_break(c)) {
+        bool declares = typed && valid_symbols[DECLARATION_START];
+        bool line_name = valid_symbols[NAME_STATEMENT_START]
+            && !valid_symbols[JUMP_STATEMENT_END] && !contextual;
+        return (declares || line_name)
+            && scan_name_line_end(lexer, valid_symbols, declares, line_name,
+                                  no_close_ahead);
     }
     // `var`, `yield`, `in` or `as` whose own token was not valid here takes
     // no name either: whether that token is valid depends on the token
     // before it (`in` and `as` follow an expression), which an incremental
     // reparse need not restore, so the reading would too.
-    bool names = !may_name_type(word, len, upper)
-        && !is_contextual_word(word, len);
+    bool names = !may_name_type(word, len, upper) && !contextual;
     if (!valid_symbols[COMMAND_STATEMENT_START]
         || !statement_argument_follows(lexer, names, no_close_ahead)) {
         return false;
@@ -5774,9 +5879,10 @@ static bool slashy_operand_follows(TSLexer *lexer) {
 
 // Where a `/` may also divide: a slashy string whose body starts with no
 // whitespace and closes on its line, so that `a` then `/ 2` on the next
-// line stays a division (SPECIFICATION.md §6.2).
+// line stays a division, and never `/=`, the operator (SPECIFICATION.md
+// §6.2).
 static bool slashy_line_follows(TSLexer *lexer) {
-    return read_slashy_body(lexer, false);
+    return lexer->lookahead != '=' && read_slashy_body(lexer, false);
 }
 
 // SPECIFICATION.md §6.19 — the most comments the scan after a lambda body's
@@ -5971,7 +6077,7 @@ static bool scan_lambda_body_end(
             if (no_close_ahead || !skip_comment_body(lexer)) {
                 return true;
             }
-        } else if (lexer->lookahead == '=' || !crossed_line
+        } else if (!crossed_line
                    || !token_valid(valid_symbols, mode, STATEMENT_PAREN)
                    || !slashy_line_follows(lexer)) {
             // On the line of the `}` a `/` divides, as after any expression
@@ -6231,8 +6337,9 @@ void tree_sitter_groovy_external_scanner_deserialize(
 //      (§6.18); at a name, COMMAND_NAMED_KEY or CONTEXTUAL_KEY (§6.8,
 //      §6.16).
 //   6. Past whitespace and line breaks, at a name: a statement's first name
-//      (`scan_statement_start`: COMMAND_STATEMENT_START, DECLARATION_START
-//      and the keywords and array type value that name may be); else
+//      (`scan_statement_start`: COMMAND_STATEMENT_START, DECLARATION_START,
+//      NAME_STATEMENT_START and the keywords and array type value that name
+//      may be); else
 //      `record`, `trait`, `sealed` or `short[]` (§6.7, §6.13, §6.15); else
 //      `var`, `yield`, `in`, `as` or `int[]` where no value and no bare
 //      lambda may start (§6.16); else COMMAND_VALUE_START,
@@ -6492,7 +6599,9 @@ bool tree_sitter_groovy_external_scanner_scan(
     bool wants_value_start = valid_symbols[COMMAND_VALUE_START]
         && !valid_symbols[ERROR_SENTINEL];
     // §6.21 — DECLARATION_START is valid where a statement may start and
-    // after its annotations, and the same first name decides it.
+    // after its annotations, and the same first name decides it, as it
+    // decides NAME_STATEMENT_START (§6.28), which is valid only where
+    // COMMAND_STATEMENT_START is (`bindings/rust/tests/scanner_states.rs`).
     bool wants_statement_start = (valid_symbols[COMMAND_STATEMENT_START]
                                   || valid_symbols[DECLARATION_START])
         && !valid_symbols[ERROR_SENTINEL];

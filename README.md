@@ -207,12 +207,12 @@ These are documented in detail in
   with no type (`... xs`) are an `ERROR` (#98).
 - **A line break ends a statement only in some places** -- after
   `return`, `break` and `continue`, before a `(` that can open a
-  statement, and after a typed local declaration with no initializer.
+  statement, after a typed local declaration with no initializer, and
+  after a bare name before a literal on the next line (#90).
   Elsewhere a newline is whitespace to the grammar. Most code is
   unaffected, because the next token cannot continue the statement.
   Known cases that read wrongly with no
-  `ERROR`: a bare name followed by a literal on the next line is one
-  parenthesis-free call (#90); a field with a modifier and no type
+  `ERROR`: a field with a modifier and no type
   followed by a typed method is a typed field and a constructor (#96);
   and inside brackets, `(a)` followed by a line that starts with `-`,
   `+` or `(` is not the cast Groovy reads (#99).

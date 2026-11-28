@@ -67,6 +67,11 @@ The default branch is **`main`**.
     or a call's argument, the same decision emits a twin of the value
     start, which opens a call that no map entry or named argument takes
     as its key, so `[x = foo 'a': 1]` passes `'a': 1` to `foo` (§6.27);
+    and, from the same read of a statement's first name, an empty token
+    before that name where only trivia follows it on its line and a
+    literal opens the next line (`foo` then `1`), which makes the name
+    the whole statement, so that no parenthesis-free call takes the
+    literal (§6.28);
   - a subscript `[` on the same line as the expression before it
     (§6.9), a `(` that opens a line after an expression where a
     statement may start and the parentheses can open one, so that it

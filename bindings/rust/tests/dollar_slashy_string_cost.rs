@@ -151,6 +151,18 @@ fn glob_strings_after_contextual_words_and_types_are_read_once() {
     }
 }
 
+/// A statement that starts with the string, and a name that ends its line
+/// before one: the look-ahead of §6.28 reads past what follows a statement's
+/// first name, which would be the string's body after its `$`, and reads a
+/// literal at the start of the next line only up to the `/`. Either body
+/// read for a comment would run to the end of the input.
+#[test]
+fn glob_strings_that_start_a_statement_are_read_once() {
+    for unit in ["$/*.txt/$\n", "foo\n$/*.txt/$\n"] {
+        assert_linear_in_copies(unit);
+    }
+}
+
 /// A dollar-slashy string that does not close is read by each look-ahead
 /// that reaches it, within the items of its budget and the characters of
 /// `DOLLAR_SLASHY_LOOKAHEAD_CHARACTERS` (`src/scanner.c`).
