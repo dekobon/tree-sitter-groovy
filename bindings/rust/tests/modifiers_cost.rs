@@ -141,6 +141,50 @@ fn annotation_arguments_after_a_modifier_fork_a_bounded_number_of_steps() {
     }
 }
 
+/// Most the steps with more than one stack version that an annotation's
+/// arguments after `def` or `var` take, whatever their number: a
+/// parameter's measured count. Measured at 400 and at 3,200 arguments: 0
+/// for a local, a field, a for-in variable, a multi-assignment, a local
+/// after `var`, a method with a return type and a nested type; 3 for a
+/// method; 5 for a parameter, a closure parameter and a parameter after
+/// `var`.
+const DEF_ANNOTATION_ARGUMENT_FORKS: usize = 5;
+
+/// After `def` or `var`, an annotation's arguments are read once, wherever
+/// the declaration is: the forked steps over them do not grow with their
+/// number (`DEF_ANNOTATION_ARGUMENT_FORKS`). Not so after `final` where a
+/// statement starts: `final def @Foo(…) x = 1` forks over the arguments as
+/// `final @Foo(…) x = 1` does (1,211 steps at 400 arguments and 9,611 at
+/// 3,200), the conflict at `final` that the module's doc describes.
+#[test]
+fn annotation_arguments_after_def_fork_a_bounded_number_of_steps() {
+    let forms = |a: &str| {
+        [
+            ("local", format!("def @Foo({a}) x = 1\n")),
+            ("field", format!("class C {{ def @Foo({a}) x }}\n")),
+            ("method", format!("def @Foo({a}) m() {{ }}\n")),
+            ("parameter", format!("def f(def @Foo({a}) x) {{ }}\n")),
+            ("closure parameter", format!("xs.each {{ def @Foo({a}) y -> y }}\n")),
+            ("for-in variable", format!("for (def @Foo({a}) x in xs) {{ }}\n")),
+            ("multi-assignment", format!("def @Foo({a}) (p, q) = l\n")),
+            ("local after var", format!("var @Foo({a}) x = 1\n")),
+            ("parameter after var", format!("def f(var @Foo({a}) x) {{ }}\n")),
+            ("method with a return type", format!("def @Foo({a}) String m() {{ }}\n")),
+            ("nested type", format!("class O {{ def @Foo({a}) static class I {{ }} }}\n")),
+        ]
+    };
+    let small = forms(&arguments(SMALL_ELEMENTS));
+    let large = forms(&arguments(SMALL_ELEMENTS * SCALE));
+    for ((name, small), (_, large)) in small.iter().zip(&large) {
+        let (few, many) = (forked_steps(small), forked_steps(large));
+        assert!(
+            many <= few && many <= DEF_ANNOTATION_ARGUMENT_FORKS,
+            "{name}: {few} forked steps over {SMALL_ELEMENTS} arguments after def, \
+             {many} over {SCALE} times as many: {small:.SOURCE_PREVIEW_CHARS$}",
+        );
+    }
+}
+
 fn point_at(text: &str, byte: usize) -> Point {
     let before = &text[..byte];
     let row = before.matches('\n').count();

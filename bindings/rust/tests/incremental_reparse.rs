@@ -299,6 +299,34 @@ fn reparse_after_annotation_among_modifier_edits_matches_parse_from_scratch() {
         &["for (final @A x in xs) { a() }\nfor (@A int i = 0; i < n; i++) { }\n"],
         &["", " ", "\n", "@A ", "@A(k = 1) ", "final ", "(", ";", ":", "x"],
     );
+    // `def` and `var` are modifiers: annotations and modifiers follow them
+    // in a script, a type body, parameters and a for-in variable, and after
+    // `def` the `(` of a multi-assignment is the token of names after
+    // modifiers.
+    assert_every_edit_reparses(
+        &[
+            "def @A x = 1\ndef @A foo() { }\nfor (def @A z in xs) { }\n",
+            "class C {\n  def @A x\n  def static next() { }\n  def final y = 1\n  private def @A z\n}\n",
+            "def f(def @A x) { }\nxs.each { def @A y -> y }\ndef @A (a, b) = l\n",
+            "var @A x = 1\nfor (var @A y in xs) { }\nclass C { private var @A static w = 1 }\n",
+        ],
+        &["", " ", "\n", "@A ", "@A(k = 1) ", "final ", "static ", "def ", "(", "x", ";", "{", "@", ","],
+    );
+    // After `def` and its modifiers a return type or type parameters open a
+    // method, past a line break too, and a nested type may follow; a `var`
+    // before an annotation on the next line is the keyword only where a
+    // declaration follows the annotations; a lambda's parameters, a resource
+    // and a catch parameter take modifiers after `def`; and a lowercase type
+    // after `def` declares.
+    assert_every_edit_reparses(
+        &[
+            "class C {\n  def static String m() { }\n  def @A <T> T first(xs) { }\n  def X\n  m(a) { }\n}\ndef static List<String> n() { }\n",
+            "class O {\n  def static class I { }\n  def static enum K { A }\n  void run() { }\n}\n",
+            "var\n@A x = 1\nvar\n@A class D { }\nvar @A (a, b) = l\ndef @A var y = 2\n",
+            "f = (def @A x) -> x\ntry (def final r = open()) { } catch (def final e) { }\ndef foo bar\n",
+        ],
+        &["", " ", "\n", "@A ", "static ", "def ", "String ", "<T> ", "(", "x", "{", "@", ","],
+    );
 }
 
 /// A parenthesis-free call that is the value of an assignment in a list
@@ -1645,9 +1673,8 @@ fn reparse_after_excluded_method_name_edits_matches_parse_from_scratch() {
 /// that goes on with a name, which stays a typed declaration. The reading
 /// is decided at the `=` after the name, so an edit there, or one that
 /// turns the name into a type or the annotation into a name, must parse
-/// the statement again. `= 1` typed inside the first annotation's name is
-/// left out: see
-/// `a_value_typed_inside_an_annotation_name_recovers_differently_on_reparse`.
+/// the statement again, as must `= 1` typed inside the first annotation's
+/// name (`@F= 1eld FOO …`), which leaves an `ERROR` either way.
 #[test]
 fn reparse_after_annotated_untyped_declaration_edits_matches_parse_from_scratch() {
     assert_every_edit_reparses(
@@ -1658,32 +1685,7 @@ fn reparse_after_annotated_untyped_declaration_edits_matches_parse_from_scratch(
             "class S {\n  @Subject svc = new Svc()\n  @A int v\n  // c\n  public S() { }\n}\n",
             "@A _ = 1\n@B _ = 2, y = 3\n",
         ],
-        &["", " ", "\n", "=", "@A ", "_", ",", "x", "->"],
+        &["", " ", "\n", "=", "= 1", "@A ", "_", ",", "x", "->"],
     );
 }
 
-/// A known limitation, through the runtime's error recovery. Typing `= 1`
-/// inside the name of the annotation in `@Field FOO = [a: 1], BAR`
-/// (`@F= 1eld FOO …`) leaves an `ERROR` both ways, but not the same one: a
-/// parse from scratch puts the annotation in an `ERROR` and reads `1` as a
-/// statement, while the reparse keeps a declaration with the annotation,
-/// an `ERROR` over `= 1`, and `eld` as the type of `FOO`. Neither tree is
-/// valid Groovy. This test pins the difference. If it fails, the two parses
-/// agree again: move the edit back into
-/// `reparse_after_annotated_untyped_declaration_edits_matches_parse_from_scratch`.
-#[test]
-fn a_value_typed_inside_an_annotation_name_recovers_differently_on_reparse() {
-    const TEXT: &str = "@Field FOO = [a: 1], BAR\n@A x\ny = 1\n";
-    let mut parser = parser();
-    for at in [2, 3] {
-        let (edited, incremental, fresh) = reparse(&mut parser, TEXT, at, at + 1, "= 1");
-        assert!(edited.starts_with("@F"), "{edited:?}");
-        assert!(fresh.root_node().has_error());
-        assert!(incremental.root_node().has_error());
-        assert_ne!(
-            dumped(&incremental),
-            dumped(&fresh),
-            "the reparse now matches the parse from scratch: {edited:?}",
-        );
-    }
-}

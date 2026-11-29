@@ -2430,3 +2430,824 @@ println x
     (identifier)
     (identifier)
     (identifier)))
+
+==================
+Annotations after def on a local, a multi-assignment and a method
+==================
+
+def @A x = 1
+final def @A y = 2
+def @A(1) String s = 'a'
+def @A (a, b) = [1, 2]
+def @A foo() { }
+
+---
+
+(source_file
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier))
+      arguments: (argument_list
+        (number_literal)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (multi_assignment_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (list_literal
+      (number_literal)
+      (number_literal)))
+  (method_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block)))
+
+==================
+Annotations after def on a field, a method and a field after a modifier
+==================
+
+class C {
+  def @A x
+  private def @A y = 1
+  def @A m() { }
+  def @A(v = 1) static z
+  private def @A (a, b) = l
+}
+
+---
+
+(source_file
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (field_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        (variable_declarator
+          name: (identifier)))
+      (field_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        (variable_declarator
+          name: (identifier)
+          value: (number_literal)))
+      (method_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block))
+      (field_declaration
+        (annotation
+          name: (qualified_name
+            (identifier))
+          arguments: (argument_list
+            (assignment_expression
+              left: (identifier)
+              right: (number_literal))))
+        (variable_declarator
+          name: (identifier)))
+      (multi_assignment_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        (variable_declarator
+          name: (identifier))
+        (variable_declarator
+          name: (identifier))
+        value: (identifier)))))
+
+==================
+Annotations after def on a parameter, a closure parameter and a for-in variable
+==================
+
+def f(def @A x) { }
+xs.each { def @A y -> y }
+for (def @A z in xs) { }
+
+---
+
+(source_file
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (formal_parameter
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        name: (identifier)))
+    body: (block))
+  (expression_statement
+    (method_invocation
+      function: (field_access
+        object: (identifier)
+        field: (identifier))
+      closure: (closure
+        (closure_parameters
+          (closure_parameter
+            (annotation
+              name: (qualified_name
+                (identifier)))
+            name: (identifier)))
+        (expression_statement
+          (identifier)))))
+  (for_in_statement
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    variable: (identifier)
+    value: (identifier)
+    body: (block)))
+
+==================
+Annotations and modifiers after var, as after def
+==================
+
+var @A x = 1
+var @A String s = 'a'
+for (var @A y in xs) { }
+def f(var @A z) { }
+class C { private var @A static w = 1 }
+
+---
+
+(source_file
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (for_in_statement
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (formal_parameter
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        name: (identifier)))
+    body: (block))
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (field_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        (variable_declarator
+          name: (identifier)
+          value: (number_literal))))))
+
+==================
+A return type or type parameters after def and its modifiers open a method
+==================
+
+class C {
+  def static String m() { }
+  private def static String n() { }
+  def final String o() { }
+  def static void main(String[] args) { }
+  def static List<String> p() { }
+  def static <T> T first(List<T> xs) { }
+  def public <T> void put(T t) { }
+  def @Override String toString() { }
+  def static String "a b"() { }
+}
+def static String q() { }
+def @A <T> r() { }
+
+---
+
+(source_file
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (method_declaration
+        return_type: (type_identifier)
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block))
+      (method_declaration
+        return_type: (type_identifier)
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block))
+      (method_declaration
+        return_type: (type_identifier)
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block))
+      (method_declaration
+        return_type: (type_identifier)
+        name: (identifier)
+        parameters: (formal_parameters
+          (formal_parameter
+            type: (array_type
+              (type_identifier))
+            name: (identifier)))
+        body: (block))
+      (method_declaration
+        return_type: (generic_type
+          base: (type_identifier)
+          arguments: (type_arguments
+            (type_identifier)))
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block))
+      (method_declaration
+        type_parameters: (method_type_parameters
+          (type_parameter
+            name: (type_identifier)))
+        return_type: (type_identifier)
+        name: (identifier)
+        parameters: (formal_parameters
+          (formal_parameter
+            type: (generic_type
+              base: (type_identifier)
+              arguments: (type_arguments
+                (type_identifier)))
+            name: (identifier)))
+        body: (block))
+      (method_declaration
+        type_parameters: (method_type_parameters
+          (type_parameter
+            name: (type_identifier)))
+        return_type: (type_identifier)
+        name: (identifier)
+        parameters: (formal_parameters
+          (formal_parameter
+            type: (type_identifier)
+            name: (identifier)))
+        body: (block))
+      (method_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        return_type: (type_identifier)
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block))
+      (method_declaration
+        return_type: (type_identifier)
+        name: (quoted_identifier
+          (string_fragment))
+        parameters: (formal_parameters)
+        body: (block))))
+  (method_declaration
+    return_type: (type_identifier)
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block))
+  (method_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type_parameters: (method_type_parameters
+      (type_parameter
+        name: (type_identifier)))
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block)))
+
+==================
+A return type after def on the line before a method's name, in a script and a type body
+==================
+
+class C {
+  def X
+  m(a) { }
+  def static int
+  n() { 0 }
+}
+def Foo
+bar(x) { }
+def Foo
+bar(1)
+def f() {
+  def Foo
+  bar(x)
+}
+
+---
+
+(source_file
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (method_declaration
+        return_type: (type_identifier)
+        name: (identifier)
+        parameters: (formal_parameters
+          (formal_parameter
+            name: (identifier)))
+        body: (block))
+      (method_declaration
+        return_type: (type_identifier)
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block
+          (expression_statement
+            (number_literal))))))
+  (method_declaration
+    return_type: (type_identifier)
+    name: (identifier)
+    parameters: (formal_parameters
+      (formal_parameter
+        name: (identifier)))
+    body: (block))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)))
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list
+        (number_literal))))
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block
+      (local_variable_declaration
+        (variable_declarator
+          name: (identifier)))
+      (expression_statement
+        (method_invocation
+          function: (identifier)
+          arguments: (argument_list
+            (identifier)))))))
+
+==================
+A nested type after def and its modifiers
+==================
+
+class Outer {
+  def static enum Kind { A, B }
+  def static class Inner { }
+  def static record R(int a) { }
+  def static trait T { }
+  def interface I { }
+  void run() { }
+}
+
+---
+
+(source_file
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (enum_declaration
+        name: (identifier)
+        body: (enum_body
+          (enum_constant
+            name: (identifier))
+          (enum_constant
+            name: (identifier))))
+      (class_declaration
+        name: (identifier)
+        body: (class_body))
+      (record_declaration
+        name: (identifier)
+        components: (record_components
+          (record_component
+            type: (type_identifier)
+            name: (identifier)))
+        body: (class_body))
+      (trait_declaration
+        name: (identifier)
+        body: (class_body))
+      (interface_declaration
+        name: (identifier)
+        body: (class_body))
+      (method_declaration
+        return_type: (type_identifier)
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block)))))
+
+==================
+def and var after each other, with annotations between
+==================
+
+def @A var x = 1
+var @A def y = 2
+def var z = 1
+def var = 1
+
+---
+
+(source_file
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))))
+
+==================
+A multi-assignment after var and modifiers or annotations
+==================
+
+var @A (a, b) = l
+final var @A (c, d) = l
+var final (e, f) = m
+final var static (g, h) = l
+class C {
+  private var @A (i, j) = l
+}
+
+---
+
+(source_file
+  (multi_assignment_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (identifier))
+  (multi_assignment_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (identifier))
+  (multi_assignment_declaration
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (identifier))
+  (multi_assignment_declaration
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (identifier))
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (multi_assignment_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        (variable_declarator
+          name: (identifier))
+        (variable_declarator
+          name: (identifier))
+        value: (identifier)))))
+
+==================
+A var before annotations on the next line declares only where a declaration follows them
+==================
+
+var
+@Field x = 1
+var
+@Canonical class Foo { }
+var
+@A for (y in ys) { }
+def m() {
+  var
+  @A do { } while (c)
+}
+var
+@Grab('a:b:1')
+import x.Y
+
+---
+
+(source_file
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (expression_statement
+    (identifier))
+  (class_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    name: (identifier)
+    body: (class_body))
+  (expression_statement
+    (identifier))
+  (for_in_statement
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block
+      (expression_statement
+        (identifier))
+      (do_while_statement
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        body: (block)
+        condition: (identifier))))
+  (expression_statement
+    (identifier))
+  (import_declaration
+    (annotation
+      name: (qualified_name
+        (identifier))
+      arguments: (argument_list
+        (string_literal)))
+    name: (qualified_name
+      (identifier)
+      (identifier))))
+
+==================
+Modifiers and annotations after def or var in a lambda's parameters
+==================
+
+f = (def @A x) -> x
+g = (var @A y) -> y
+h = (def static z) -> z
+println 1
+
+---
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (lambda_expression
+        parameters: (formal_parameters
+          (formal_parameter
+            (annotation
+              name: (qualified_name
+                (identifier)))
+            name: (identifier)))
+        body: (identifier))))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (lambda_expression
+        parameters: (formal_parameters
+          (formal_parameter
+            (annotation
+              name: (qualified_name
+                (identifier)))
+            name: (identifier)))
+        body: (identifier))))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (lambda_expression
+        parameters: (formal_parameters
+          (formal_parameter
+            name: (identifier)))
+        body: (identifier))))
+  (command_chain
+    receiver: (identifier)
+    argument: (number_literal)))
+
+==================
+Modifiers after def or var in a resource and a catch parameter
+==================
+
+try (def final r = open()) { }
+try { } catch (def final e) { }
+try { } catch (var final e) { }
+
+---
+
+(source_file
+  (try_statement
+    resources: (resource_specification
+      (resource
+        name: (identifier)
+        value: (method_invocation
+          function: (identifier)
+          arguments: (argument_list))))
+    body: (block))
+  (try_statement
+    body: (block)
+    (catch_clause
+      parameter: (catch_formal_parameter
+        name: (identifier))
+      body: (block)))
+  (try_statement
+    body: (block)
+    (catch_clause
+      parameter: (catch_formal_parameter
+        name: (identifier))
+      body: (block))))
+
+==================
+A line break after def and its modifiers or annotations, or after the type
+==================
+
+def static String
+s = 1
+def @A
+String t = 'a'
+def @A String
+u = 1
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (number_literal)))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (number_literal))))
+
+==================
+In a type body a line break between the type after def and the field's name is an error, as in Groovy
+:error
+==================
+
+class C {
+  def static String
+  s = 1
+}
+
+---
+
+==================
+A multi-assignment, a default method and a compact constructor after def and a modifier or an annotation
+==================
+
+def final (a, b) = l
+def @A(1) (c, d) = l
+class C {
+  def static (e, f) = l
+}
+interface I {
+  default def @A m() { }
+}
+record R(int a) {
+  def @A R { }
+}
+
+---
+
+(source_file
+  (multi_assignment_declaration
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (identifier))
+  (multi_assignment_declaration
+    (annotation
+      name: (qualified_name
+        (identifier))
+      arguments: (argument_list
+        (number_literal)))
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (identifier))
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (multi_assignment_declaration
+        (variable_declarator
+          name: (identifier))
+        (variable_declarator
+          name: (identifier))
+        value: (identifier))))
+  (interface_declaration
+    name: (identifier)
+    body: (class_body
+      (method_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block))))
+  (record_declaration
+    name: (identifier)
+    components: (record_components
+      (record_component
+        type: (type_identifier)
+        name: (identifier)))
+    body: (class_body
+      (compact_constructor_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        name: (identifier)
+        body: (block)))))
+
+==================
+A lowercase type after annotations or def and a modifier declares
+==================
+
+@A foo bar
+class C {
+  private def foo bar
+}
+
+---
+
+(source_file
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier))
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (field_declaration
+        type: (type_identifier)
+        (variable_declarator
+          name: (identifier))))))

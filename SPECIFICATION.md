@@ -666,8 +666,9 @@ The implementation takes a different route for `record`, `trait` and
 before the declaration it opens (§6.7, §6.13), so the word lexes as a
 plain `identifier` in every other position and no fallback choice is
 needed. `var`, `yield`, `in` and `as` take the same route (§6.16):
-`var` is a keyword only before a declared name or a multi-assignment's
-names, `yield` and `in` only before an expression, and `as` only before
+`var` is a keyword only before a declared name, a modifier, `def` or an
+annotation, or a multi-assignment's names, `yield` and `in` only before an
+expression, and `as` only before
 a type. `permits` stays a grammar literal: it has an action only after
 a type header, where no name can stand. `non-sealed` is not a name in
 Apache's grammar. Groovy 6 adds `async`, `await`, `defer`, `module` and
@@ -1663,8 +1664,8 @@ grammar rules cannot disambiguate. Each token below has a single
 emit/no-emit decision per call. The implementation exports, in the order of grammar.js's `externals`
 array and of `TokenType` in §6.1: the slashy opener (§6.2); the three
 comment tokens (§6.6); the contextual `record` (§6.7), `trait` and
-`sealed` (§6.13) keywords; the contextual `var` before a declared name,
-`var` alone before a multi-assignment's names, `yield`, `in` and `as`
+`sealed` (§6.13) keywords; the contextual `var` before a declared name or
+an annotation, `var` alone before a multi-assignment's names, `yield`, `in` and `as`
 (§6.16); the named-argument key of a parenthesis-free call (§6.8) and
 the key that a contextual word makes (§6.16); the start of such a call
 that is a value, of a statement's dotted receiver, and of a statement
@@ -1705,7 +1706,10 @@ the `(` of a multi-assignment's names after modifiers or after `final`
 and annotations (§6.26); `COMMAND_VALUE_START` where an assignment's
 value in a list element or a call's argument may start (§6.27);
 `ANNOTATION_ARGUMENTS_MAY_FOLLOW` (§6.26), never emitted, which marks
-where an annotation's arguments may follow its name; and
+where an annotation's arguments may follow its name; the empty token
+before a statement's first name that ends its line before a literal on
+the next one (§6.28); the empty token before the return type of a method
+after `def` (§6.21); and
 `ERROR_SENTINEL`, never emitted, which no rule references and which
 only signals error recovery. The tokens listed after the enum in §6.1
 are met in-grammar, see `docs/divergences-from-spec.md`.
@@ -1721,7 +1725,7 @@ enum TokenType {
   RECORD_KEYWORD,         // §6.7 — `record` only at the start of a record header
   TRAIT_KEYWORD,          // §6.13 — `trait` only at the start of a trait header
   SEALED_KEYWORD,         // §6.13 — `sealed` only before `class`, `interface` or `trait`
-  VAR_KEYWORD,            // §6.16 — `var` before a declared name, or before `(` after `final`
+  VAR_KEYWORD,            // §6.16 — `var` before a declared name, a modifier or an annotation, or before `(` after `final`
   VAR_NAMES_KEYWORD,      // §6.16 — `var` alone before the `(…) =` of a multi-assignment
   YIELD_KEYWORD,          // §6.16 — `yield` before an expression
   IN_KEYWORD,             // §6.16 — `in` before an expression
@@ -1760,10 +1764,11 @@ enum TokenType {
   EXCLUDED_METHOD_NAME,   // §6.25 — empty; before a word that names no method (`this`, `void`, a primitive type, `goto`, `const`, `threadsafe`)
   SLASH_DIVIDES,          // §6.2 — never emitted; valid only after the `)` of a condition or of a method's parameters and the `}` of a block or a type's body
   ANNOTATION_TYPE_AT,     // §6.26 — the `@` of `@interface`, before the keyword `interface`
-  MULTI_ASSIGNMENT_OPEN,  // §6.26 — the `(` of a multi-assignment after modifiers alone or after `final` and annotations; right after an annotation's name only before names and `)` then `=`, or two or more names
+  MULTI_ASSIGNMENT_OPEN,  // §6.26 — the `(` of a multi-assignment after modifiers alone, after `final` and annotations, or after `def` or `var` and annotations or modifiers; right after an annotation's name only before names and `)` then `=`, or two or more names
   COMMAND_KEY_VALUE_START, // §6.27 — COMMAND_VALUE_START where an assignment's value in a list element or a call's argument may start
   ANNOTATION_ARGUMENTS_MAY_FOLLOW, // §6.26 — never emitted; valid only right after an annotation's name, where its arguments may follow
   NAME_STATEMENT_START,   // §6.28 — empty; before a statement's first name that ends its line before a literal on the next one
+  METHOD_TYPE_START,      // §6.21 — empty; before the return type of a method after `def` and its modifiers, where a name and `(` follow the type
   ERROR_SENTINEL,         // never in a rule; valid only during error recovery
 };
 ```
@@ -2214,13 +2219,15 @@ as a plain identifier followed by `:` and needs no scanner token.
 
 Known limitations:
 
-- A key that is a number (`foo 1: 'a'`) is an `ERROR`. Apache takes
-  any literal: `namedArgPrimary` for the first argument and
-  `namedPropertyArgPrimary` after a comma. After a comma
+- A key may be a number (`foo 1: 'a'`, `foo a: 1, 2: 'b'`), as a string
+  may: Apache takes any literal, `namedArgPrimary` for the first argument
+  and `namedPropertyArgPrimary` after a comma, and Groovy 4.0.32 runs
+  `foo 1: 'a'`. The number key is matched by the string key's rule
+  (`_command_literal_named_argument`), with its precedence, so it is
+  taken wherever a string key is. After a comma
   `namedPropertyArgPrimary` also takes an expression in parentheses, a
   list or a map (`foo x: 1, (k): 2`, `foo x: 1, [1]: 2`); each is an
-  `ERROR` here. Groovy 4.0.32 runs `foo 1: 'a'` and
-  `foo x: 1, (k): 2`.
+  `ERROR` here. Groovy 4.0.32 runs `foo x: 1, (k): 2`.
 - A string key (`foo 'a': 1`, `foo "$k": 1`) is matched in the
   grammar, after the receiver or a comma, with no scanner token, and
   `prec.right` keeps `foo 'b': c = 2` one argument, as for a name. It
@@ -2311,6 +2318,12 @@ Known limitations:
   (`foo 1, -` followed by `a`), and a `,` that opens the next line
   (`foo 1, *a` or `foo 1, a` followed by `, 2`), which goes on with the
   call.
+- A key's `:` may open the line after the key (`foo 1` then `: 2`,
+  `foo 'a'` then `: 2`), which makes a named argument here, where Groovy
+  rejects the input: Apache's `namedArg` takes no line break before
+  `COLON`. A line break is whitespace between the key and its `:`, as
+  after any argument, and no valid input opens a line with `:` there
+  (`test/corpus/expressions-command-chain.txt` pins it).
 - A dangling comma takes the first token of the next statement. `foo a: 1,`
   followed by a blank line and `bar b: 2` parses without an `ERROR`, as the
   chain `foo a: 1, bar` followed by the labeled statement `b: 2`. The
@@ -3494,7 +3507,17 @@ spaces, tabs, line escapes, line breaks, block and line comments:
                      no operand (`else`, `if`; §6.11), and in a type
                      body (VAR_NAMES_KEYWORD valid, DECLARATION_START
                      not) a name that `(` follows, past trivia and line
-                     breaks; or `(` follows where VAR_NAMES_KEYWORD is
+                     breaks; or `@` follows (an annotation after the
+                     modifier `var`, `var @A x = 1`), on the word's line,
+                     or past a line break only where annotations (each
+                     a dotted name and arguments in parentheses, not
+                     `@interface`) and then a word that the test above
+                     takes follow: a name, a modifier or `def`
+                     (`var` then `@Field x = 1`; not `var` then
+                     `@Canonical class Foo { }` or `@A for (…)`, where
+                     `var` is the statement before the annotated one);
+                     or `(` follows
+                     where VAR_NAMES_KEYWORD is
                      not valid and no expression may start (after
                      `final`, in a parameter). Never
                      where JUMP_STATEMENT_END is valid, right after
@@ -3776,11 +3799,15 @@ call's arguments), and:
   - after the `(` and Groovy's trivia (whitespace, line breaks, line
     escapes and comments), `)` follows, or parameters separated by `,`,
     each read as: annotations, each `@`, a dotted name and arguments in
-    parentheses read token by token with brackets counted; words and the
+    parentheses read token by token with brackets counted, before the
+    parameter and after an opening `final`, `def` or `var` and the
+    modifiers after it (`(final @A x)`, `(def static @A x)`,
+    `(var @A x)`); words and the
     punctuation of a type (`.`, `...`, `[`, `]`, and `<` … `>` with `,`,
     `?`, `&` and a wildcard's bound, `extends` or `super`, inside); a
     last word that may name the parameter (no
-    keyword of grammar.js other than `final` and `def`, `_`, `permits`
+    keyword of grammar.js other than `final`, `def` and, after one of
+    them, a modifier, `_`, `permits`
     and `pipeline`, no primitive type name and no `void`, not right after
     one `.` and not inside `<…>`); and after `=`, not `==` or `=~`, a
     default value read token by token, brackets counted, strings
@@ -4658,7 +4685,8 @@ after `def` below, which the scan counts as one, so the
 array type value (§6.15) is decided in the same branch: `String[] arr` is
 a declaration and `String[].class` a value.
 
-The token is also valid after `def`, alone or after `final`, in that form
+The token is also valid after `def`, alone, after `final` or with
+modifiers and annotations after it, in that form
 of `local_variable_declaration`, and in the typed form of
 `field_declaration` after its modifiers: Apache's `variableDeclaration` is
 `modifiers nls type? variableDeclarators`, and `def` is a modifier, so
@@ -4670,15 +4698,26 @@ before (`def x = 1`, `def Foo = 1`); a line break after the type ends the
 declaration as after a statement's type (`def String` then `s = 1` on the
 next line is two statements, as in Groovy), and one between `def` and the
 type does not, as in Groovy's `nls` (`def` then `long where = f()`). No
-call may start there, so the scan reads the type by the rule that holds
-after annotations: a lowercase type needs `<` or `[` (`def foo bar` is
-`def foo` and `bar`, where Groovy declares `bar`). Not taken: a modifier
-after `def` (`def final String x`, `def static String x`, Groovy's
-declarations, which stay `def final` and a declaration of `x`), a return
-type after `def` (`def String m() { }`, Groovy's method, which stays
-`def String` and a call, or a field and a constructor in a type body),
-and a parameter's (§5.12, `docs/divergences-from-spec.md` §14). The two
-forms cost 34 parse states. `var`, also a modifier in Apache's `modifier`
+call may start there, nor after annotations, so there a name of any
+spelling that a name follows on its line is the type (`def foo bar`,
+`@A foo bar`, `private def foo bar`): Apache's
+`isInvalidLocalVariableDeclaration` takes a statement that opens with a
+modifier or an annotation for a declaration, and its `variableDeclaration`
+takes any type there. A `for` init keeps the rule by spelling
+(`for (foo bar)` stays an `ERROR`), as Groovy reads its first word. Modifiers and
+annotations may follow `def` in any order (`_def_modifier`), as after any
+other modifier (§6.26): `def final String x`, `def static String x`,
+`def static next() { }`, `def @A x = 1`, `def @A foo() { }`,
+`def f(def @A x)`, `for (def @A x in xs)` and `{ def @A y -> }`, and
+after `var` as well (`var @A x = 1`, where the scanner emits `var` before
+`@`, §6.16), and either keyword after the other among them
+(`def @A var x = 1`, `_declaration_modifiers`). After
+`def` or `var` and annotations or modifiers, the `(` of a multi-assignment
+is the token of names after modifiers (`def @A (a, b) = l`,
+`var final (c, d) = m`, §6.26). Not taken: a
+parameter's type (§5.12, `docs/divergences-from-spec.md` §14). A return
+type after `def` opens with a token of its own (METHOD_TYPE_START, below).
+The two forms cost 34 parse states. `var`, also a modifier in Apache's `modifier`
 rule, and `final var` take the local's form as `def` does: where the
 scanner emits `var` (§6.16) and then the token,
 `var String s = 'a'`, `var String t`, `final var List<String> xs = []`
@@ -4696,6 +4735,48 @@ type name there, so `var x = 1` was a field of type `var` (now a field
 with `var` an anonymous child, as `def x = 1` is) and `var String s` a
 field `String` of type `var` and a field of type `s` with a `MISSING`
 name. Before a method's name `var` stays its return type (§6.16).
+
+A return type after `def` and its modifiers and annotations opens with
+METHOD_TYPE_START, an external token of its own: Apache's
+`methodDeclaration` is `modifiersOpt typeParameters? (returnType nls)?
+methodName formalParameters`, and `modifiersOpt` takes `def`.
+
+```text
+Where METHOD_TYPE_START is valid (in a method's head, after `def`, its
+modifiers and annotations, and any type parameters), emit it, empty, when
+a type follows by the rule above, a simple name only when it starts with
+an upper-case letter or is a primitive type name or `void` (Groovy takes
+no lowercase return type: `def x m()` is rejected), and then:
+  - on the type's line, past the extras of a line: a name and `(`, or a
+    string and `(` (`def String "a b"() { }`); or
+  - past a line break and Groovy's trivia, as `returnType nls` allows: a
+    name or a string, `(` on its line, and parameters, each with a name,
+    to the `)` (`lambda_parameter_follows`, §6.17; `def X` then
+    `m(a) { }`). Groovy reads a method only where its parameters parse:
+    `def Foo` then `bar(1)` is a local and a call.
+Where DECLARATION_START is valid as well, the same reading decides it: a
+name that anything but `(` follows is a declaration's, as above. Not
+emitted during error recovery.
+```
+
+The head that takes the token (`_def_method_head`: `def`, its modifiers
+and annotations, type parameters or the token and a return type, and the
+name) is one hidden rule for the two declarations that take it: a method
+in a script and in a type body (`_def_typed_method_declaration`) and a
+method with `default` (`_default_method_declaration`). A block takes
+`method_declaration`, as at v0.6.0, with `def` alone before the name, and
+not the head with the token: Groovy's `blockStatement` declares no
+method, so `def Foo` then `bar(x)` there is a local and a call, and
+without the rule the token is not valid in a block. So
+`def static String m() { }`, `def @A <T> T first(xs) { }`,
+`def final String toString() { }` and, in a type body, `def X` then
+`m(a) { }` are methods with a return type, as in Groovy. Before, they
+were `def String` and the call `m() { }`, or in a type body a field
+`String` and a constructor `m`; after a modifier a field `static` and the
+method, or a field and a method with a `MISSING` name where type
+parameters followed. The head costs 246 parse states (6,562 to 6,808),
+53 of them for the states after `def` that a block now has to itself; a
+copy of the head in each declaration cost 413.
 
 Trees that change for input that parsed without an `ERROR` are the
 declarations themselves, each a `local_variable_declaration` where the
@@ -4754,9 +4835,7 @@ of 266 real files or of 4,000 shape inputs changes; of 24,548 Java files
 two do, each at `int/*unsigned*/ mask;` and the like, which are now
 declarations.
 
-Not taken, each read as before: annotations
-before a lowercase type with no `<` or `[` (`@A foo bar`, Groovy's
-declaration), type arguments that span lines, a name after the type on
+Not taken, each read as before: type arguments that span lines, a name after the type on
 the next line (`String` then `s`, two statements in Groovy too), a
 declaration whose next line goes on with it (`String s` then `.trim()` is
 `String` and `s.trim()`, Groovy's `String(s.trim())`; `String s` then
@@ -5384,8 +5463,9 @@ annotation type; no error recovery) and the next character is `@`:
   otherwise emit nothing, and the in-grammar lexer reads the `@` of an
     annotation.
 Where MULTI_ASSIGNMENT_OPEN is valid (after modifiers alone, before the
-names of a multi-assignment field, or after `final` and annotations
-before those of a local; no error recovery) and the next character is
+names of a multi-assignment field, after `final` and annotations before
+those of a local, or after `def` or `var` and annotations or modifiers
+before either's; no error recovery) and the next character is
 `(`:
   consume `(` and end the token;
   if ANNOTATION_ARGUMENTS_MAY_FOLLOW is not valid (after a modifier
@@ -5476,7 +5556,7 @@ call's argument, an assignment may also be the key of a map entry or a
 named argument, as `map_entry` takes any `_expression`, so a `:` may follow
 the value of the assignment. After a string argument of a call there, the
 `:` is then the call's string key or the outer key's, and the -1 of
-`_command_string_named_argument`, which keeps a ternary's `:` and an
+`_command_literal_named_argument`, which keeps a ternary's `:` and an
 `assert` message's after the string, gave it to the outer key:
 `[x = foo 'a': 1]` was a map entry keyed by `x = foo 'a'`. Apache's
 `mapEntryLabel` and `namedPropertyArgLabel` take no assignment, so Groovy
@@ -5508,9 +5588,9 @@ parsed alone, as before) and changes none of their trees. STATE_COUNT
 6111 to 6159, LARGE_STATE_COUNT 2348 to 2378, and `node-types.json` is
 unchanged.
 
-An assignment whose value is a call is no key there
-(`[x = foo 1: 2]` is an `ERROR`, as a number is no key of a call here,
-§6.8, where Groovy reads `[x = foo(1: 2)]`). These keep the assignment
+An assignment whose value is a call is no key there, and a number key
+is the call's as a string key is (`[x = foo 1: 2]`, Groovy's
+`[x = foo(1: 2)]`, §6.8). These keep the assignment
 as the key: a multi-assignment (`[(a, b) = foo 'a': 1]`), a lambda value
 (`[x = y -> foo 'a': 1]`), an assignment after a map entry
 (`[k: 1, x = foo 'a': 1]`) and an annotation's argument

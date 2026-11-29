@@ -164,9 +164,9 @@ These are documented in detail in
 - **Typed local declarations without an initializer follow Groovy's
   rule on the spelling** -- `String x`, `int a, b`, `foo.Bar q` and,
   with a comment before the name, `String /* c */ x` declare, while
-  `foo bar` is a call. A lowercase type after annotations
-  (`@A foo bar`) and a type with a space before `<` (`List <String> x`)
-  are not declarations here, and a declaration followed by a line that
+  `foo bar` is a call; after `def`, a modifier or annotations a lowercase
+  type declares too (`def foo bar`, `@A foo bar`). A type with a space
+  before `<` (`List <String> x`) is not a declaration here, and a declaration followed by a line that
   goes on from its name (`String s` then `.trim()` or `== 1`) reads as
   two statements, where Groovy reads a call. A type and a name after another
   statement on its line declare (`move left By steps` is the call
