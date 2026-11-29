@@ -692,7 +692,7 @@ function commandArgumentsAfterFirst($) {
   return repeat(seq(',', field('argument', choice(
     alias($._command_named_argument, $.named_argument),
     alias($._command_continued_named_argument, $.named_argument),
-    alias($._command_string_named_argument, $.named_argument),
+    alias($._command_literal_named_argument, $.named_argument),
     $._expression,
     $.spread_arguments,
     $.spread_map_entry,
@@ -712,7 +712,7 @@ function commandArguments($) {
     field('argument', choice(
       $._expression,
       alias($._command_named_argument, $.named_argument),
-      alias($._command_string_named_argument, $.named_argument),
+      alias($._command_literal_named_argument, $.named_argument),
     )),
     commandArgumentsAfterFirst($),
   );
@@ -1494,7 +1494,7 @@ module.exports = grammar({
       field('argument', choice(
         $._command_argument,
         alias($._command_named_argument, $.named_argument),
-        alias($._command_string_named_argument, $.named_argument),
+        alias($._command_literal_named_argument, $.named_argument),
       )),
       commandArgumentsAfterFirst($),
     )),
@@ -1525,19 +1525,19 @@ module.exports = grammar({
     // `bar(x = foo 'a': 1)`), aliased to `assignment_expression`. There an
     // assignment may also be the key of a map entry or a named argument
     // (`map_entry` takes any `_expression`), so a `:` may follow its value,
-    // and the -1 of `_command_string_named_argument` gave the `:` after a
+    // and the -1 of `_command_literal_named_argument` gave the `:` after a
     // string argument to that key: `[x = foo 'a': 1]` was a map entry keyed
     // by `x = foo 'a'`. Groovy takes no assignment as a key
     // (`mapEntryLabel`, `namedPropertyArgLabel`) and calls `foo` with
     // `'a': 1`. This twin is live beside `assignment_expression` there, and
     // the scanner emits `_command_key_value_start` in place of
     // `_command_value_start` where it is valid, so the call is the twin's,
-    // which is no key: only the string key's `:` follows the string. Both
-    // shift the same tokens up to the call, so it costs no reduction and no
-    // fork. A key narrowed to exclude assignments cost a reduction per list
-    // element and argument instead. An assignment whose value is a call is
-    // then no key: `[x = foo 1: 2]` is an `ERROR`, as a number is no key of
-    // a call here (§6.8), where Groovy reads `[x = foo(1: 2)]`.
+    // which is no key: only the key's `:` follows the string or the
+    // number. Both shift the same tokens up to the call, so it costs no
+    // reduction and no fork. A key narrowed to exclude assignments cost a
+    // reduction per list element and argument instead. An assignment whose
+    // value is a call is then no key: `[x = foo 1: 2]` is `[x = foo(1: 2)]`,
+    // as Groovy reads it.
     _element_assignment: $ => choice(...ASSIGNMENT_OPERATORS.map(op =>
       prec.right(PREC.ASSIGN, seq(
         field('left', $._expression),
@@ -1644,8 +1644,9 @@ module.exports = grammar({
       field('value', $._expression),
     ),
 
-    // A string key (`attributes 'Main-Class': 'a.B'`, Apache's
-    // `namedArgPrimary`) needs no token. After a statement, and after most
+    // A string or a number key (`attributes 'Main-Class': 'a.B'`,
+    // `foo 1: 'a'`, Apache's `namedArgPrimary`, which takes any literal)
+    // needs no token. After a statement, and after most
     // values (`def m = foo 'a': 1`), no other construct's `:` follows, so
     // the `:` has one reading. Where the call is in a ternary's
     // consequence, an `assert` condition, a `case` value or the key of a
@@ -1661,8 +1662,8 @@ module.exports = grammar({
     // holds for the position after it, so the -1 covers the key and the
     // `:`, and the value is back at 0, where `prec.right` keeps
     // `foo 'b': c = 2` one argument, as for a name.
-    _command_string_named_argument: $ => prec.right(seq(
-      prec(-1, seq(field('key', $.string_literal), ':')),
+    _command_literal_named_argument: $ => prec.right(seq(
+      prec(-1, seq(field('key', choice($.string_literal, $.number_literal)), ':')),
       field('value', $._expression),
     )),
 
