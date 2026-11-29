@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-28
+
 ### Added
 
 - Annotations before a `for`, `while` or `do` loop
@@ -2241,7 +2243,8 @@ for full details.
 - `a\n+ b` joins as one expression rather than splitting into two
   statements.
 
-[Unreleased]: https://github.com/dekobon/tree-sitter-groovy/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/dekobon/tree-sitter-groovy/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/dekobon/tree-sitter-groovy/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/dekobon/tree-sitter-groovy/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/dekobon/tree-sitter-groovy/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/dekobon/tree-sitter-groovy/compare/v0.3.0...v0.4.0

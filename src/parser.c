@@ -384198,7 +384198,7 @@ TS_PUBLIC const TSLanguage *tree_sitter_groovy(void) {
     .max_reserved_word_set_size = 42,
     .metadata = {
       .major_version = 0,
-      .minor_version = 6,
+      .minor_version = 7,
       .patch_version = 0,
     },
   };
