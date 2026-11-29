@@ -3857,36 +3857,53 @@ y = 1
       right: (number_literal))))
 
 ==================
-A def with a lowercase type, before another modifier or before a method is not a typed declaration (known divergence)
+A def before final is a modifier of a typed declaration
 ==================
 
-def foo bar
 def final String x = 1
-def String m() { }
+def final y = 2
 
 ---
 
 (source_file
-  (local_variable_declaration
-    (variable_declarator
-      name: (identifier)))
-  (expression_statement
-    (identifier))
-  (local_variable_declaration
-    (variable_declarator
-      name: (identifier)))
   (local_variable_declaration
     type: (type_identifier)
     name: (identifier)
     value: (number_literal))
   (local_variable_declaration
     (variable_declarator
-      name: (identifier)))
-  (expression_statement
-    (method_invocation
-      function: (identifier)
-      arguments: (argument_list)
-      closure: (closure))))
+      name: (identifier)
+      value: (number_literal))))
+
+==================
+A def before a lowercase type declares a typed local, and before a return type a method
+==================
+
+def foo bar
+def String m() { }
+def f() {
+  def foo bar = 1
+}
+
+---
+
+(source_file
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (method_declaration
+    return_type: (type_identifier)
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block))
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block
+      (local_variable_declaration
+        type: (type_identifier)
+        name: (identifier)
+        value: (number_literal)))))
 
 ==================
 A var before a type declares a typed local, as def does
