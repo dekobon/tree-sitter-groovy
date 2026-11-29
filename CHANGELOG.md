@@ -281,11 +281,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   between the type and the name, also one that spans lines, is trivia
   there, as Groovy's lexer hides it (`String /* c */ s`,
   `int/*unsigned*/ mask;`, `def String /* c */ s = 1`); a line comment
-  ends the line. Not declarations, as in v0.6.0: a lowercase type
-  after annotations
-  (`@A foo bar`), a space before `<` (`List <String> xs`), modifiers
-  other than `final` (`static String s` is an `ERROR`) and a `try`
-  resource without an initializer.
+  ends the line. Not declarations, as in v0.6.0: a space before `<`
+  (`List <String> xs`), modifiers other than `final` (`static String s`
+  is an `ERROR`) and a `try` resource without an initializer. A lowercase
+  type after annotations declares (`@A foo bar`; see Fixed).
 
 ### Changed
 
@@ -393,6 +392,26 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   then `{ … }`: field `String`, constructor `NAME`); Groovy rejects an
   initializer in a record, and a `;` after the field keeps the block. Class, interface, trait, enum
   and `@interface` bodies are unchanged. (#72)
+- **BREAKING:** `def` and `var` are modifiers, which modifiers,
+  annotations, type parameters and a return type may follow (see
+  Fixed), and that changes trees for input that parsed without an
+  `ERROR` at v0.6.0. In a type body `def static next() { }` is a method,
+  where v0.6.0 read a field `static` and a constructor `next`;
+  `def static final X = 1` one field `X`, where it read fields `static`
+  and `final X = 1`; `def transient t` before a constructor a field `t`, where it
+  read a field `transient` and a method returning `t`; and `def String m() { }`,
+  `def static String m() { }` and `def X` then `m(a) { }` methods with a
+  return type, where it read a field and a constructor, or a field
+  `static` and the method. In a script `def final String s = 'a'` is one
+  declaration, where it read `def final` and the declaration of `s`;
+  `def String m() { }` and `def static String m() { }` methods, where it
+  read `def String` and the call `m() { }`, or a local `static` and the
+  method; `def foo bar` the declaration of `bar` of type `foo`, where it
+  read `def foo` and the statement `bar`; and `var @A x = 1` one local,
+  where it read the statement `var` and a local. Each new reading is
+  Groovy 4.0.32's. A `var` that ends a statement before an annotated
+  class, import or loop on the next line stays the statement `var`.
+  (#92)
 - **BREAKING:** `trait` and `sealed` are keywords only before the
   declaration each opens (see Fixed), which changes trees for input
   that parsed without an `ERROR` at v0.6.0. `trait` at the end of a
@@ -895,11 +914,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   generic type an `ERROR`. The scanner decides the type
   after `def` as it does a statement's (`SPECIFICATION.md` §6.21), so
   `def String` then `s = 1` on the next line stays two statements. A
-  lowercase type (`def foo bar`) and a return type after `def`
-  (`def String m() { }`) are read as before. A modifier after `def`
-  (`def final String x`) is not taken either: it is `def final` and the
-  typed local `String x`, where v0.6.0 read three statements (see the
-  BREAKING entry on typed locals).
+  lowercase type (`def foo bar`), a return type after `def`
+  (`def String m() { }`) and a modifier after `def`
+  (`def final String x`) are taken as well (see the BREAKING entry on
+  `def` and `var` as modifiers).
   Of 266 real files, one that had an `ERROR` has none.
 - **BREAKING:** a line break after `return`, `break` or `continue` ends
   the statement, as Groovy takes the value or the label only on the
@@ -1112,21 +1130,24 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   call's argument (`[x = foo 'a': 1]`, `bar(x = foo 'a': 1)`,
   `bar(x = foo 1, 'b': 2)`) the key goes to `foo`, as in Groovy, by a
   twin of the scanner's value-start token, whose call no map entry or
-  named argument takes as its key; `[x = foo 1: 2]` is an `ERROR`, as a
-  number key is not supported (Groovy reads `[x = foo(1: 2)]`). A
+  named argument takes as its key. A number key takes the string key's
+  rule, so it goes wherever a string key does (`foo 1: 'a'`,
+  `foo a: 1, 2: 'b'`, `[x = foo 1: 2]`, Groovy's `[x = foo(1: 2)]`),
+  as Apache's `namedArgPrimary` takes any literal. A
   multi-assignment, a lambda value, an assignment after a map entry and
   an annotation's argument
   (`[(a, b) = foo 'a': 1]`, `[k: 1, x = foo 'a': 1]`) keep the
-  assignment as the key. A number key (`foo 1: 'a'`) and a key after a
-  comma that is an expression in parentheses, a list or a map
-  (`foo x: 1, (k): 2`, `foo x: 1, [1]: 2`) are still an `ERROR`. The
+  assignment as the key. A key after a comma that is an expression in
+  parentheses, a list or a map (`foo x: 1, (k): 2`, `foo x: 1, [1]: 2`)
+  is still an `ERROR`. The
   corpus tests that pinned string keys as unsupported now pin the tree.
   With keys in statements only, 22 of 21,667 real files parsed without
   an `ERROR` and no tree that was clean changed; that sample was not run
-  again with keys in values (`SPECIFICATION.md` §6.8, §6.27) (#113).
+  again with keys in values. Number keys change 2 trees of 21,667, each
+  with a shorter `ERROR`, and no other (`SPECIFICATION.md` §6.8, §6.27)
+  (#113).
 - Annotations and modifiers come in any order, as Apache's `modifiers`,
-  `classOrInterfaceModifiers` and `variableModifiers` take them, but for
-  an annotation after `def` or `var` (`def @A x = 1`, still an `ERROR`):
+  `classOrInterfaceModifiers` and `variableModifiers` take them:
   `private @Autowired Foo foo`, `public @Override String m()`,
   `protected final @Delegate` then `Adapter a` on the next line,
   `public @interface X { }`, `sealed abstract class W permits V { }`,
@@ -1138,7 +1159,37 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   `final`, as Apache's `variableModifiersOpt` does (`for (@A x in xs)`,
   `for (final @A x : xs)`); they are children of the
   `for_in_statement`, after the loop's own. At v0.6.0 both were an
-  `ERROR`. A type with `default` (divergence 20) takes annotations after
+  `ERROR`. `def` and `var` are modifiers too (Apache's `modifier`), so
+  modifiers and annotations follow them in any order, in each declaration
+  that takes them: `def @A x = 1`, `def @A foo() { }`, `def f(def @A x)`,
+  `for (def @A x in xs)`, `{ def @A y -> }`, `(def @A x) -> x`,
+  `def @A (a, b) = l`, `var @A (a, b) = l`, `var @A x = 1`,
+  `def @A var x = 1`, `def final String x = 1`, and in a type body
+  `def static next() { }`, `def static final X = 1` and
+  `def transient t`; a resource and a catch parameter take modifiers
+  after them (`try (def final r = open())`, `catch (def final e)`).
+  After `def` and its modifiers, type parameters and a return type open
+  a method, in a script and in a type body (`def static String m() { }`,
+  `def <T> T first(xs) { }`, `def @A String toString() { }`, and
+  `def X` then `m(a) { }` on the next line, Apache's `returnType nls`),
+  by an empty scanner token, `_method_type_start`, before the type, which
+  a name and `(` must follow (`SPECIFICATION.md` §6.21); a nested type
+  may follow in a type body (`def static class Inner { }`). A lowercase
+  type after `def`, a modifier or annotations declares (`def foo bar`,
+  `@A foo bar`, `private def foo bar`), as Apache's
+  `isInvalidLocalVariableDeclaration` takes a statement that opens with
+  a modifier or an annotation for a declaration. A `var` before an
+  annotation on the next line is the keyword only where a declaration
+  follows the annotations (`var` then `@Field x = 1`), not before an
+  annotated class, import or loop. An annotation after `def` was an
+  `ERROR`, as at v0.6.0; the other forms were an `ERROR` or a misreading
+  with no `ERROR` (see the BREAKING entry under Changed). Against `main`
+  at `99a651a`, 85 more of the 21,667 real files parse with no `ERROR`
+  and no `MISSING` node, 26 that had neither change their trees, each a
+  misreading of a modifier or a return type after `def`, 6 have fewer
+  `ERROR` bytes, and none has more; `MISSING` nodes 300 to 228.
+  STATE_COUNT 6290 to 6808, of which 246 for the method head after
+  `def`. A type with `default` (divergence 20) takes annotations after
   it, so `default @interface Z { }` is an annotation type too.
   Annotations after the first modifier are children of the declaration,
   as those before it are, so no node kind changes. `_modifiers` (inlined)

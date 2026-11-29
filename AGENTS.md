@@ -45,10 +45,10 @@ The default branch is **`main`**.
     (§6.6);
   - the contextual keywords `record` (§6.7), `trait` and `sealed`
     (§6.13), each only before the declaration it opens, and `var`,
-    `yield`, `in` and `as` (§6.16), only before a declared name or a
-    multi-assignment's names, an expression (for `yield`, one that
-    starts on its line), or a type; and such a word as a named
-    argument's key;
+    `yield`, `in` and `as` (§6.16), only before a declared name, a
+    modifier or an annotation, or a multi-assignment's names (`var`),
+    an expression (for `yield`, one that starts on its line), or a
+    type; and such a word as a named argument's key;
   - the key of a named argument in a parenthesis-free call, on the
     call's line and before a single `:` that only spaces, tabs, line
     escapes and block comments (which may span lines) separate from it
@@ -115,7 +115,10 @@ The default branch is **`main`**.
     declaration ends on its line, the next line does not go on with it,
     or a list of names or an initializer follows, which the same reading
     of a statement's first name decides, so `foo bar` stays a call
-    (§6.21);
+    (§6.21), and, after `def` and its modifiers in a script's or a type
+    body's method head, another before a return type that a method's
+    name and `(` follow, past a line break too (`def static String m()`,
+    §6.21);
   - an empty token after `return`, `break` or `continue` where a line
     break follows on the keyword's line, which ends the statement there,
     as Groovy takes the value or the label only on that line (§6.23);
@@ -132,14 +135,14 @@ The default branch is **`main`**.
     that name an error, as Groovy's `methodName` takes none of these
     words and they are identifiers here, so no reserved set can hold
     them (§6.25);
-  - the `@` of `@interface` where an annotation type may start, when
-    the word `interface` follows, and the `(` of a multi-assignment's
-    names after modifiers alone or after `final` and annotations, when
-    the parentheses hold two or more names, or names and then `=`
-    (`private @B(a, b) = l`), and with no look-ahead where no
-    annotation's arguments may follow, after a modifier keyword or an
-    annotation's arguments (`private (a)` while its `=` is not typed
-    yet). With the two tokens, the `@` of an
+  - the `@` of `@interface` where an annotation type may start, when the
+    word `interface` follows, and the `(` of a multi-assignment's names
+    after modifiers alone, after `final` and annotations, or after `def`
+    or `var` and annotations or modifiers, when the parentheses hold two or more
+    names, or names and then `=` (`private @B(a, b) = l`), and with no
+    look-ahead where no annotation's arguments may follow, after a
+    modifier keyword or an annotation's arguments (`private (a)` while
+    its `=` is not typed yet). With the two tokens, the `@` of an
     annotation and the `(` of its arguments do not continue a complete
     list of modifiers, so the arguments of an annotation after a
     modifier in a type body do not fork, and a reparse reads an
