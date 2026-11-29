@@ -820,7 +820,8 @@ The resolution we adopt:
    starts on the receiver's line, so `result.size` followed by `2` on
    the next line, or by `where:`, stays two statements. A statement
    whose receiver is a single name is matched in the grammar instead,
-   and keeps its next-line reading (#90), unless its first argument is
+   which takes no literal from the next line, as a token before the name
+   turns it away (§6.28, #90), unless its first argument is
    one the grammar cannot tell from a following statement (item 3):
    such a statement opens with a third scanner token, emitted before
    the name (§6.14). Not accepted, though Groovy
@@ -887,9 +888,9 @@ The resolution we adopt:
    `record`, `trait` and `sealed`, whose own keywords the scanner decides
    there, and after `super`, `permits` and `_`, keywords of the grammar:
    each is the call of the literal alone and `+b`, where Groovy passes the
-   sum. Nor is a literal on the line after the receiver: `foo` followed by
-   `"a" + b` is the call `foo "a"` and `+b`, where Groovy reads `foo` and
-   the sum, as before.
+   sum. A literal on the line after the receiver is no first argument at
+   all: `foo` followed by `"a" + b` is `foo` and the sum, as in Groovy,
+   and `foo` followed by `1` two statements (§6.28).
    The first argument may also start with a name, `!` or `~`
    (`println x`, `foo !x`, `obj.m arg`, `def r = foo bar`), which is
    Apache's `argumentList` after a receiver that the name cannot
@@ -1762,6 +1763,7 @@ enum TokenType {
   MULTI_ASSIGNMENT_OPEN,  // §6.26 — the `(` of a multi-assignment after modifiers alone or after `final` and annotations; right after an annotation's name only before names and `)` then `=`, or two or more names
   COMMAND_KEY_VALUE_START, // §6.27 — COMMAND_VALUE_START where an assignment's value in a list element or a call's argument may start
   ANNOTATION_ARGUMENTS_MAY_FOLLOW, // §6.26 — never emitted; valid only right after an annotation's name, where its arguments may follow
+  NAME_STATEMENT_START,   // §6.28 — empty; before a statement's first name that ends its line before a literal on the next one
   ERROR_SENTINEL,         // never in a rule; valid only during error recovery
 };
 ```
@@ -2756,7 +2758,9 @@ literal alone, and a form that took an expression there would read
 the statement at the line break. Nor can the grammar tell
 `println(foo 1)` from `println(x)` at the `(`, where it must already
 have made `println` the receiver or an expression, nor `foo bar` from
-`String s` at `bar`.
+`String s` at `bar`. The literal form itself takes no literal on the line
+after the receiver, which NAME_STATEMENT_START, decided at the same name,
+turns away (§6.28).
 
 Where an assignment is a list element or a call's argument, the same
 decision emits COMMAND_KEY_VALUE_START instead (§6.27).
@@ -2924,7 +2928,8 @@ COMMAND_VALUE_START and COMMAND_STATEMENT_START are decided before the
 receiver, and COMMAND_PATH_START between its first name and the
 operator after it, where no whitespace, comment or line break may
 come. Every form with a line break after the receiver parses as it did
-before.
+before. So is NAME_STATEMENT_START, which keeps a literal on the line
+after a one-name receiver out of the call (§6.28).
 
 A call in parentheses as the first argument (`println(foo 1)`,
 `x.add(foo 'a')`, `def y = bar(foo 1)`) is decided by the token before
@@ -3368,9 +3373,6 @@ Known differences from Groovy, besides those above:
   next line that starts with `+` or `-`: `foo "a" + b` followed by `-c`
   passes `"a" + b - c`, as `println x` followed by `-y` passes `x - y`.
   Only a literal that ends its line is decided at the line break.
-- `foo` followed by `"a" + b` on the next line is the call `foo "a"` and
-  `+b`: the literal form takes a literal on the line after the receiver,
-  as before (Groovy reads `foo` and the sum).
 - The receivers `var`, `record`, `trait` and `sealed`, whose own
   keywords the scanner decides at the same name, and `super`, `permits`
   and `_`, keywords of the grammar, keep the literal alone:
@@ -5515,6 +5517,173 @@ as the key: a multi-assignment (`[(a, b) = foo 'a': 1]`), a lambda value
 (`@A(x.y = foo 'a': 1)`). A twin for the first costs 55 more states and
 one for the last 113. `bindings/rust/tests/incremental_reparse.rs` checks
 every single edit of three texts with such calls, a ternary's included.
+
+### 6.28 NAME_STATEMENT_START — implementation contract
+
+```text
+Emit NAME_STATEMENT_START, empty, before a statement's first name, where
+the token is valid (a statement may start; no error recovery), from the
+same read of the name as COMMAND_STATEMENT_START (§6.14), when:
+  - the name is no keyword of grammar.js, no word of §6.16 (`var`,
+    `yield`, `in`, `as`), not `record`, `trait` or `sealed` where its own
+    token is valid, and not the `$` of `$/`; and
+  - JUMP_STATEMENT_END is not valid (the name is not right after
+    `return`, `break` or `continue` on their line); and
+  - after spaces, tabs and line escapes, no member access, `<`, `(`, `{`
+    or `[` follows the name; and
+  - past spaces, tabs, line escapes, form feeds, vertical tabs and block
+    comments, which may span lines, a line comment or a line break
+    follows; and
+  - past Groovy's trivia after it (whitespace, line breaks and comments),
+    a literal starts: a digit, `'` or `"`, the word `true`, `false` or
+    `null`, `$/`, or a `/` that is not `/=`, that no form feed or
+    vertical tab came before, and that opens a slashy string as on a
+    later line after an expression (its body starts with no whitespace
+    and closes on its line, `slashy_line_follows`).
+The token ends before the name.
+```
+
+`command_chain` takes a statement's one name and a literal that is the
+whole argument (`println 'hello'`) with no token, and ranks the call above
+two statements (§5.5). A newline is whitespace, so `foo` followed by `1` on
+the next line was one call, as was `result` followed by `'done'`. Groovy
+reads two statements (#90, observed with Groovy 4.0.32): Apache's
+`commandExpression` is `expression argumentList? commandArgument*`, with no
+`nls` before the arguments. Every other first argument but a closure,
+which Groovy also takes from the next line (`docs/divergences-from-spec.md`
+§11), is opened by a token that the scanner emits only on the receiver's
+line (§6.8, §6.14). The
+literal form had none, as a token on its path costs: with
+COMMAND_STATEMENT_START there, code made only of `foo "a"` lines took about
+a quarter longer to parse (§6.14). This token marks the rare case instead,
+so the call costs nothing more. `expression_statement` takes the token and
+the name, which is the tree of a bare name (`(expression_statement
+(identifier))`), and no call can take the literal after it.
+
+The token is decided before the name, as COMMAND_STATEMENT_START is, from
+the one read of the name: after the name the scanner cannot tell that a
+comment opening the next line (`foo` then `/* c */ 1`) follows a line
+break (§6.14). A token placed between the receiver and the literal would
+also cost one token on every call. The trivia are Groovy's: its lexer reads
+a block comment that only whitespace follows on its line as a line break,
+and hides one that something follows (`ignoreMultiLineCommentConditionally`
+in `GroovyLexer.g4`). So `foo /* c */` then `1`, `foo /* a` then `b */`
+then `1`, and `foo` then `/* c */ 1` are two statements, and
+`foo /* a` then `b */ 1` is one call, as is `foo \` then `1` (a line
+escape). A slashy string is read as the scan function opens one on a later
+line after an expression, so `foo` then `/ 2` stays a division and `foo`
+then `/re/` is two statements. After the token no expression ends, and the
+wider rule of an operand opens the same string. The scan function opens no
+slashy string after a form feed or a vertical tab, which Groovy's lexer
+rejects outside strings (its `WS` is spaces and tabs), so a `/` after
+either, anywhere past the name, is no literal here: `foo` then `\f/re/`
+reads as before.
+
+Where a statement may start, a name may also go on with a construct
+before it in two kinds of state, those that already take
+COMMAND_STATEMENT_START before the name. After `final Type` the name is
+the declared one: the two blank-final forms of `local_variable_declaration`
+take this token too, so `final String s` then `1` still declares `s`, and
+`final x` then `foo` then `1` stays the declaration `final x foo`, as a
+name on the next line does without the token (`grammar.js`). Right after
+`return`, `break` or `continue` on their line the name is the value or the
+label: the scanner turns the token down there, as it does
+CLOSURE_CALL_START (§6.24). Where no statement may follow those keywords, in
+the body of an arrow case, the token is not valid at all.
+`bindings/rust/tests/scanner_states.rs` checks that the token is valid in
+every external scanner state where COMMAND_STATEMENT_START is, but those
+after the keywords, and in no other.
+
+Three kinds of names keep the literal on the next line as their argument,
+as before:
+
+- `$`, before `/`: a look-ahead past it would read the body of `$/*.txt/$`
+  for a comment, to the next `*/` or the end of input, once per string
+  (§5.7). Its string is no name, so nothing changes.
+- The words of §6.16, wherever they reach the name: `in` after an
+  expression is an operator whose operand may start on the next line
+  (`x = 1` then `in` then `1`), and a reparse that reuses the statement
+  before reads the word where IN_KEYWORD is not valid (§6.14), so a token
+  there could read the two states differently. No edit was found that
+  shows it; the guard is kept so that none can. `in` then `1`, `as` then
+  `2`, `var` then `3` and `yield` then `4` are calls, though `var` before
+  `true` or `null` declares a local of that name, and before `$/a/$` one
+  named `$` (§6.16).
+- `record`, `trait` and `sealed`, whose keywords the scanner decides at
+  the same name (§6.7, §6.13), and `super`, `permits` and `_`, keywords of
+  the grammar that return before the read: `super` then `1` is a call,
+  where Groovy reads two statements.
+
+Inside an interpolation Groovy keeps line breaks, as its lexer drops them
+only inside `(` and `[`: `"${foo` then `1}"` is two statements to Groovy
+and an `ERROR` here, as before, since the token is valid only where a
+statement may start.
+
+A non-ASCII character that starts no Groovy name, alone before a line
+that opens with a literal, is a name to the scanner (§5.2), as it is for
+COMMAND_STATEMENT_START: the token is emitted, and the in-grammar lexer
+reads no name after it. In the cases tried (`×`, `→` or an emoji then `1`,
+at the top level, in a method and in a closure) recovery gives the tree it
+gave before, an `ERROR` over the character.
+
+Trees that change for input that parsed without an `ERROR`: a statement's
+one name followed by a literal on the next line, which is two statements
+now. That includes a name before a line comment and a block comment that
+ends its line, a name before a slashy, dollar-slashy or triple-quoted
+string on the next line, and `foo` then `"a" + b`, which was the call
+`foo "a"` and `+b`. Input that Groovy rejects reads differently too:
+`foo` then `'a': 1` is `foo`, `'a'`, an `ERROR` over the `:` and `1`, where
+it was a call with a named argument; an arrow case's body followed by a
+literal line leaves the literal an `ERROR`, as does a `do` body before
+`while`; and `if (c) foo` then `1` then `else bar` is the `if`, `1` and the
+names `else` and `bar`, where the `else` was the `if`'s.
+
+Measured against the grammar before: STATE_COUNT 6286 to 6290,
+LARGE_STATE_COUNT 2411 to 2412, one external token, and no conflict or
+precedence added; `node-types.json` is unchanged. On code made only of
+bare names the parse takes the same steps (799 reductions and 399 shifts
+for 200 names, both ways), and the scanner consumes two to four more
+characters per name (399 more for 200 lines of `bar`, 796 more for 200
+lines of `foo`): the name is read twice, and each read takes the line
+break, and the first character of the next line where it starts `true`,
+`false` or `null`; any other name is turned down at its first character,
+unread. The best of 25 runs, as no instruction counter was at
+hand: 3,857 real files, the `.groovy` and `.gradle` files of
+`apache/groovy` and of `spockframework/spock`, take 773 ms both ways; code
+made only of bare names about 10% more (20.7 ms to 22.9 ms for 20,000
+names); code made only of `foo 'a'` lines the same. No tree of the 3,222
+`apache/groovy` files changes. Of the 635 Spock files 4 change, each for a
+name that ends its line before a number on the next: data tables with `;`
+between their columns, where the last name of a row took the first value
+of the next, and `then:` with `containsTests` before
+`1 * errorSpecNodeSpy.mayRegisterTests()`, which was the call
+`containsTests 1` and an `ERROR`. Two of the four lose their `ERROR`; no
+file gains an `ERROR` or a `MISSING` node.
+
+`bindings/rust/tests/incremental_reparse.rs` checks every single edit of
+17 texts with such names, after a statement, a block, a lambda's body,
+`return` and `final Type`, past comments and with strings whose bodies
+look like comments. One kind of reparse differs from a parse from
+scratch, through the runtime's error recovery, and the same file pins it.
+A `:` typed right after the `=` of an assignment to a plain name, with
+or without a space between (`x =: 'a'`, `x = :a()`), in a file, a block
+or a method's body, before a name and a literal on the lines after it,
+reads as the label `x` or as the assignment, at the same cost. Most
+values do this (`'a'`, `true`, `a + b`, `new Foo()`, `(y) -> z`), though
+not `a`, `1` or `(a)`; `x.y =`, `x[0] =`, `def x =`, `String x =` and
+`x +=` do not. From scratch both versions shift the token before `foo`
+and merge there. On reparse the label's version reuses the old statement
+of `foo` whole, whose token was lexed in its state, while the other lexes
+the token again, so the two merge only after `foo` and the label is kept.
+Neither tree is valid Groovy. A probe of 111,918 edits of the corpus inputs, each breaking
+or joining a line or putting a literal at the start of one, finds the
+same five differences before and after the change, all in one input that
+has nothing of this kind. A second probe, of 46,764 edits that type `:`,
+`?`, `case`, `->`, `=` and the like into 37 kinds of statement before
+such lines, finds 94 differences, all of the shape above, and none
+before the change. `dollar_slashy_string_cost.rs` and
+`unterminated_comment_cost.rs` check that the strings and the comments
+after such names are read a bounded number of times.
 
 ---
 

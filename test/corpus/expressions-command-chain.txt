@@ -3728,6 +3728,705 @@ x.y
     (string_literal)))
 
 ==================
+A name followed by a literal on the next line stays two statements (#90)
+==================
+
+foo
+1
+result
+'done'
+foo
+"a${b}"
+foo
+'''a'''
+foo
+"""a
+b"""
+foo
+true
+foo
+null
+foo
+1.5
+this
+1
+int
+2
+Foo
+'a'
+it
+3
+été
+4
+foo
+1
+2
+a
+b
+1
+c
+"s"
+
+---
+
+(source_file
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (string_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (string_literal
+      (string_fragment)
+      (gstring_brace_interpolation
+        value: (identifier))))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (string_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (string_literal
+      (string_fragment)))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (boolean_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (null_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (string_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (string_literal
+      (string_fragment))))
+
+==================
+A comment, a blank line or a line escape between a name and a literal on the next line (#90)
+==================
+
+foo // c
+1
+foo /* c */
+2
+foo
+/* c */ 3
+foo /* a
+b */
+4
+foo /* c */ // d
+5
+foo
+
+6
+Foo // c
+7
+int /* c */
+8
+foo /* a
+b */ 9
+foo \
+10
+
+---
+
+(source_file
+  (expression_statement
+    (identifier))
+  (line_comment)
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (block_comment)
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (block_comment)
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (block_comment)
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (block_comment)
+  (line_comment)
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (line_comment)
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (block_comment)
+  (expression_statement
+    (number_literal))
+  (command_chain
+    receiver: (identifier)
+    (block_comment)
+    argument: (number_literal))
+  (command_chain
+    receiver: (identifier)
+    argument: (number_literal)))
+
+==================
+A slashy or dollar-slashy string on the line after a name (#90)
+==================
+
+$/* a */
+1/$
+foo
+/a/
+foo
+$/a/$
+foo
+/= a / b
+foo
+/ 2
+
+---
+
+(source_file
+  (expression_statement
+    (string_literal
+      (string_fragment)))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (string_literal
+      (string_fragment)))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (string_literal
+      (string_fragment)))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (binary_expression
+        left: (identifier)
+        right: (identifier))))
+  (expression_statement
+    (binary_expression
+      left: (identifier)
+      right: (number_literal))))
+
+==================
+A literal that goes on, on the line after a name (#90)
+==================
+
+foo
+"a" + b
+println
+"a".trim()
+foo
+1
+.bar()
+
+---
+
+(source_file
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (binary_expression
+      left: (string_literal
+        (string_fragment))
+      right: (identifier)))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (method_invocation
+      function: (field_access
+        object: (string_literal
+          (string_fragment))
+        field: (identifier))
+      arguments: (argument_list)))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (method_invocation
+      function: (field_access
+        object: (number_literal)
+        field: (identifier))
+      arguments: (argument_list))))
+
+==================
+A name before a literal line in a closure, a method, an if, a label and a case (#90)
+==================
+
+def c = {
+  result
+  'done'
+}
+def m() {
+  foo
+  1
+}
+if (c) foo
+2
+then:
+result
+'done'
+switch (x) {
+  case 1:
+    foo
+    3
+}
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (closure
+        (expression_statement
+          (identifier))
+        (expression_statement
+          (string_literal)))))
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block
+      (expression_statement
+        (identifier))
+      (expression_statement
+        (number_literal))))
+  (if_statement
+    condition: (identifier)
+    consequence: (expression_statement
+      (identifier)))
+  (expression_statement
+    (number_literal))
+  (labeled_statement
+    label: (identifier)
+    statement: (expression_statement
+      (identifier)))
+  (expression_statement
+    (string_literal))
+  (expression_statement
+    (switch_expression
+      value: (identifier)
+      body: (switch_block
+        (switch_case
+          value: (number_literal)
+          (expression_statement
+            (identifier))
+          (expression_statement
+            (number_literal)))))))
+
+==================
+A name after return, break, continue or final Type before a literal line (#90)
+==================
+
+return foo
+1
+for (x in xs) {
+  break foo
+  'a'
+  continue foo
+  2
+}
+final String s
+3
+final String a
+'x'
+final x
+foo
+4
+
+---
+
+(source_file
+  (return_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block
+      (break_statement
+        label: (identifier))
+      (expression_statement
+        (string_literal))
+      (continue_statement
+        label: (identifier))
+      (expression_statement
+        (number_literal))))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (expression_statement
+    (number_literal))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (expression_statement
+    (string_literal))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (expression_statement
+    (number_literal)))
+
+==================
+A string key on the line after a name is an error, as in Groovy (#90)
+==================
+
+foo
+'a': 1
+
+---
+
+(source_file
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (string_literal))
+  (ERROR)
+  (expression_statement
+    (number_literal)))
+
+==================
+A literal line after the name that is an arrow case's body is an error (#90)
+==================
+
+switch (a) {
+  case 1 -> foo
+  2
+}
+
+---
+
+(source_file
+  (expression_statement
+    (switch_expression
+      value: (identifier)
+      body: (switch_block
+        (switch_arrow_case
+          value: (number_literal)
+          body: (expression_statement
+            (identifier)))
+        (ERROR
+          (number_literal))))))
+
+==================
+A literal line after the name that is a do loop's body is an error (#90)
+==================
+
+do foo
+1
+while (c)
+
+---
+
+(source_file
+  (do_while_statement
+    body: (expression_statement
+      (identifier))
+    (ERROR
+      (number_literal))
+    condition: (identifier)))
+
+==================
+A literal line after the name that is an if's body ends the if before the else (#90)
+==================
+
+if (c) foo
+1
+else bar
+
+---
+
+(source_file
+  (if_statement
+    condition: (identifier)
+    consequence: (expression_statement
+      (identifier)))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (identifier)))
+
+==================
+A form feed or a vertical tab after a name (#90)
+==================
+
+foo
+1
+foo 
+2
+Foo  bar
+Foobar
+
+---
+
+(source_file
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)))
+
+==================
+A form feed before a slashy string on the line after a name reads as before (#90)
+==================
+
+foo
+/re/
+
+---
+
+(source_file
+  (expression_statement
+    (binary_expression
+      left: (binary_expression
+        left: (identifier)
+        right: (identifier))
+      right: (MISSING identifier))))
+
+==================
+A name and a literal on lines that a lone carriage return ends (#90)
+==================
+
+foo1bar // c'a'
+
+---
+
+(source_file
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (line_comment)
+  (expression_statement
+    (string_literal)))
+
+==================
+A type name before a next-line name that starts like a literal word declares across the line (known divergence)
+==================
+
+Foo
+trueValue = 1
+Foo
+nullable = 2
+int
+number = 3
+Foo
+$x = 4
+
+---
+
+(source_file
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (number_literal))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (number_literal))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (number_literal))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (number_literal)))
+
+==================
+A name at the end of input stays a statement (#90)
+==================
+
+x
+foo
+
+---
+
+(source_file
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (identifier)))
+
+==================
+A name before a line comment at the end of input stays a statement (#90)
+==================
+
+x
+foo // c
+
+---
+
+(source_file
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (identifier))
+  (line_comment))
+
+==================
+A name before a block comment at the end of input stays a statement (#90)
+==================
+
+x
+foo /* c */
+
+---
+
+(source_file
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (identifier))
+  (block_comment))
+
+==================
+A word decided as a keyword takes a literal from the next line as a call (known divergence)
+==================
+
+in
+1;
+as
+2
+var
+3
+yield
+4
+record
+5
+trait
+6
+sealed
+7
+super
+8
+permits
+9
+_
+10
+
+---
+
+(source_file
+  (command_chain
+    receiver: (identifier)
+    argument: (number_literal))
+  (command_chain
+    receiver: (identifier)
+    argument: (number_literal))
+  (command_chain
+    receiver: (identifier)
+    argument: (number_literal))
+  (command_chain
+    receiver: (identifier)
+    argument: (number_literal))
+  (command_chain
+    receiver: (identifier)
+    argument: (number_literal))
+  (command_chain
+    receiver: (identifier)
+    argument: (number_literal))
+  (command_chain
+    receiver: (identifier)
+    argument: (number_literal))
+  (command_chain
+    receiver: (identifier)
+    argument: (number_literal))
+  (command_chain
+    receiver: (identifier)
+    argument: (number_literal))
+  (command_chain
+    receiver: (identifier)
+    argument: (number_literal)))
+
+==================
+A name and a literal on the next line in an interpolation (known divergence)
+==================
+
+"${foo
+1}"
+
+---
+
+(source_file
+  (expression_statement
+    (string_literal
+      (gstring_brace_interpolation
+        value: (identifier)
+        (ERROR
+          (number_literal))))))
+
+==================
 Dotted declaration value followed by a literal on the next line stays two statements
 ==================
 
@@ -7155,8 +7854,6 @@ String s = 'a'
 A literal first argument read apart from the call (known divergence)
 ==================
 
-foo
-"a" + b
 foo /* c */ "a" + b
 var "a" + b
 record "a" + b
@@ -7169,13 +7866,6 @@ _ "a" + b
 ---
 
 (source_file
-  (command_chain
-    receiver: (identifier)
-    argument: (string_literal
-      (string_fragment)))
-  (expression_statement
-    (unary_expression
-      operand: (identifier)))
   (command_chain
     receiver: (identifier)
     (block_comment)

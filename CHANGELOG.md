@@ -582,8 +582,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   takes a next line that opens with `+` or `-` (`foo "a" + b` then `-c`
   is one call), as after a name argument; a comment between the receiver
   and the literal, the receivers `var`, `record`, `trait`, `sealed`,
-  `permits`, `super` and `_`, a literal on the line after the
-  receiver, a lambda in parentheses after the literal on its line
+  `permits`, `super` and `_`, a lambda in parentheses after the literal
+  on its line
   (`foo "a" (x) -> x`, the call and a lambda statement, where Groovy
   passes the lambda to a call of the literal) and a quoted string longer
   than 256 characters keep the literal alone: `foo "<257 characters>" + b`
@@ -597,6 +597,34 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   line (`foo 1..3` then `++`), and the receivers `goto`, `const` and
   `threadsafe`, which Groovy reserves (`goto "a" + b`)
   (`SPECIFICATION.md` §5.5 item 3, §6.14).
+- **BREAKING:** a statement's one name that ends its line before a
+  literal on the next one is a statement of its own, as in Groovy, which
+  changes trees for input that parsed without an `ERROR` at v0.6.0.
+  `foo` then `1` and `result` then `'done'` were one `command_chain`,
+  and so was a name before a slashy, dollar-slashy or triple-quoted
+  string, `true` or `null` on the next line, also past a line comment
+  or a block comment that ends the line; each is two statements, and
+  `foo` then `"a" + b` is `foo` and the sum. That holds in a closure, a
+  method, an `if` body and after a label: in Spock, `then:` with
+  `containsTests` before `1 * spy.m()` was the call `containsTests 1`
+  and an `ERROR`, and in a data table with `;` between its columns the
+  last name of a row took the first value of the next. A block comment
+  that spans lines before a literal on its last line
+  (`foo /* a` then `b */ 1`) and a line escape keep the call, as
+  Groovy's lexer hides both, and a closure on the next line is still the
+  call's (`foo` then `{ }`). Input that Groovy rejects reads otherwise
+  too: `foo` then `'a': 1` is `foo`, `'a'`, an `ERROR` and `1`, where it
+  was a call with a named argument; a literal line after an arrow case's
+  body or a `do` body is an `ERROR`; and `if (c) foo` then `1` then
+  `else bar` ends the `if` before the `1`. The names `var`, `yield`,
+  `in`, `as`, `record`, `trait`, `sealed`, `super`, `permits` and `_`
+  still take the literal, but for `var` before `true` or `null`, which
+  still declares a local of that name. The scanner decides it before the name with a
+  new empty external token, `_name_statement_start`, so a call with its
+  literal on its line costs no token: real files parse in the same time,
+  and code made only of bare names about 10% slower. No tree of 3,222
+  `apache/groovy` files changes; 4 of 635 Spock files do, and 2 of them
+  lose their `ERROR` (`SPECIFICATION.md` §6.28) (#90).
 - **BREAKING:** the body of `if`, `else`, a loop or an arrow case that
   holds the assignment of a lambda is a `block` that holds the lambda
   (see Added), as in Groovy, which changes trees for input that parsed

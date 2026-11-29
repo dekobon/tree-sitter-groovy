@@ -263,3 +263,25 @@ foo "a" \
       left: (string_literal
         (string_fragment))
       right: (identifier))))
+
+==================
+A name followed by a literal on the next line stays two statements (CRLF, #90)
+==================
+
+foo
+1
+foo // c
+'a'
+
+---
+
+(source_file
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (number_literal))
+  (expression_statement
+    (identifier))
+  (line_comment)
+  (expression_statement
+    (string_literal)))

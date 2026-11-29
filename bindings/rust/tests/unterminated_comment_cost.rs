@@ -84,3 +84,16 @@ fn unterminated_comments_after_sealed_are_scanned_once() {
         "parser read the input {ratio} times over",
     );
 }
+
+/// After a statement's first name the scanner reads past the comment to
+/// tell whether a literal opens the next line (§6.28).
+#[test]
+fn unterminated_comments_after_a_statement_name_are_scanned_once() {
+    for line in ["foo /* x\n", "foo\n/* x\n"] {
+        let ratio = bytes_served_per_input_byte(line);
+        assert!(
+            ratio < MAX_BYTES_SERVED_PER_INPUT_BYTE,
+            "{line:?}: parser read the input {ratio} times over",
+        );
+    }
+}

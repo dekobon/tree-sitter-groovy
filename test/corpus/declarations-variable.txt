@@ -4173,6 +4173,32 @@ String u
   (line_comment))
 
 ==================
+A division after a type name on its line is no declaration
+==================
+
+Foo / bar
+int / bar
+Foo / bar = 1
+
+---
+
+(source_file
+  (expression_statement
+    (binary_expression
+      left: (identifier)
+      right: (identifier)))
+  (expression_statement
+    (binary_expression
+      left: (identifier)
+      right: (identifier)))
+  (expression_statement
+    (assignment_expression
+      left: (binary_expression
+        left: (identifier)
+        right: (identifier))
+      right: (number_literal))))
+
+==================
 A line that starts with in or as starts a statement after a typed local (known divergence)
 ==================
 

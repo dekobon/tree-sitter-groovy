@@ -7481,8 +7481,17 @@
                   "type": "CHOICE",
                   "members": [
                     {
-                      "type": "SYMBOL",
-                      "name": "_command_statement_start"
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "SYMBOL",
+                          "name": "_command_statement_start"
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "_name_statement_start"
+                        }
+                      ]
                     },
                     {
                       "type": "BLANK"
@@ -7541,8 +7550,17 @@
                   "type": "CHOICE",
                   "members": [
                     {
-                      "type": "SYMBOL",
-                      "name": "_command_statement_start"
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "SYMBOL",
+                          "name": "_command_statement_start"
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "_name_statement_start"
+                        }
+                      ]
                     },
                     {
                       "type": "BLANK"
@@ -9658,6 +9676,19 @@
           },
           "named": true,
           "value": "assignment_expression"
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_name_statement_start"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "identifier"
+            }
+          ]
         }
       ]
     },
@@ -16744,6 +16775,10 @@
     {
       "type": "SYMBOL",
       "name": "_annotation_arguments_may_follow"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_name_statement_start"
     },
     {
       "type": "SYMBOL",

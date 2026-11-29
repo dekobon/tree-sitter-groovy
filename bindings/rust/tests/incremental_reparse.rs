@@ -1008,6 +1008,85 @@ fn reparse_after_an_operator_word_that_is_a_name_matches_parse_from_scratch() {
     );
 }
 
+/// Texts with a statement's first name before a literal on the next line
+/// (§6.28), which the scanner decides before the name from the text up to
+/// the literal: after a statement, a block, a lambda's body, `return` and
+/// `final Type`, past comments, and with a string whose body a look-ahead
+/// must not read for comments. Each edit that moves the literal onto the
+/// name's line, breaks the line or turns the literal into a name must give
+/// the tree of a parse from scratch.
+#[test]
+fn reparse_after_name_statement_edits_matches_parse_from_scratch() {
+    assert_every_edit_reparses(
+        &[
+            "foo\n1\n",
+            "{ foo\n'a'\n}\n",
+            "return foo\n1\n",
+            "foo // c\n\"b\"\n",
+            "foo\n/re/\n",
+            "Foo /* c */\ntrue\n",
+            "x = a\nfoo\n$/a/$\n",
+            "final String s\n1\n",
+            "void foo\n1\n",
+            "{ a }\nfoo\n1\n",
+            "if (c) { a }\nfoo\n1\n",
+            "def x = (y) -> { z }\nfoo\n1\n",
+            "foo\n/* c */ 1\n",
+            "foo /* a\nb */\n1\n",
+            "$/* a */\n1/$\n",
+            "x = 1\nin\n1\n",
+            "foo",
+        ],
+        &[
+            "", "1", " ", "\n", "'", "x", "/", "{", "*", "$", ":", ".", "=", "\\", "//",
+        ],
+    );
+}
+
+/// A known limitation (`SPECIFICATION.md` §6.28), through the runtime's
+/// error recovery. A `:` typed right after the `=` of an assignment to a
+/// plain name (`x = 'a'`, `x = a + b`, `x = new Foo()`, `x = (y) -> z`,
+/// though not `x = a`, `x = 1`, `x = (a)` or `x.y = 'a'`), before a name
+/// and a literal on the lines after it, leaves an `ERROR` both ways, but
+/// not the same one. The input can read as the label `x` or as the
+/// assignment, at the same cost. From scratch both versions shift the
+/// empty token before `foo`, merge there and keep the assignment. On
+/// reparse the label's version reuses the old `foo` statement whole, as
+/// that token was lexed in its state, while the other lexes it again, so
+/// the two merge only after `foo` and the label is kept. Neither tree is
+/// valid Groovy. This test pins the difference. If it fails for a text,
+/// the two parses agree again for it: move that text into
+/// `reparse_after_name_statement_edits_matches_parse_from_scratch`.
+#[test]
+fn a_colon_typed_after_the_equals_of_an_assignment_recovers_differently_on_reparse() {
+    const TEXTS: &[&str] = &[
+        "x = 'a'\nfoo\n1\n",
+        "x = a + b\nfoo\n1\n",
+        "x = new Foo()\nfoo\n1\n",
+        "x = (y) -> z\nfoo\n1\n",
+    ];
+    let mut parser = parser();
+    for text in TEXTS {
+        // The `:` goes right after the `=`, in place of the space after it,
+        // or right after that space.
+        let after_equals = text.find('=').expect("an assignment") + 1;
+        for (start, old_end) in [
+            (after_equals, after_equals),
+            (after_equals, after_equals + 1),
+            (after_equals + 1, after_equals + 1),
+        ] {
+            let (edited, incremental, fresh) = reparse(&mut parser, text, start, old_end, ":");
+            assert!(fresh.root_node().has_error(), "{edited:?}");
+            assert!(incremental.root_node().has_error(), "{edited:?}");
+            assert_ne!(
+                dumped(&incremental),
+                dumped(&fresh),
+                "the reparse now matches the parse from scratch: {edited:?}",
+            );
+        }
+    }
+}
+
 /// A multi-assignment declaration while it is typed: without its `=` it is
 /// an error production whose value is missing, and the statements after it
 /// stay statements; with a token that starts no statement in place of the

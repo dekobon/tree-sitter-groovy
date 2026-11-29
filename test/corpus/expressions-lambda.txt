@@ -3297,6 +3297,29 @@ def g = x -> { x }
         (identifier)))))
 
 ==================
+A /= on the line after a lambda body's closing brace goes on with the body
+==================
+
+def h = x -> { a }
+/= b / c
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (lambda_expression
+        parameters: (identifier)
+        body: (assignment_expression
+          left: (closure
+            (expression_statement
+              (identifier)))
+          right: (binary_expression
+            left: (identifier)
+            right: (identifier)))))))
+
+==================
 Lambda parameter whose default is a string with a quote inside its interpolation
 ==================
 
