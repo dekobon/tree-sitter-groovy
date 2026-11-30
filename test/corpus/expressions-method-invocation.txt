@@ -2124,3 +2124,85 @@ for (;;) {
             object: (closure)
             field: (identifier))
           arguments: (argument_list))))))
+
+==================
+Explicit type arguments after a member access
+==================
+
+def m = ImmutableSortedMap.<String, ValueSnapshot> of()
+def e = Collections.<String,Constrained>emptyMap()
+x?.<T>foo(1)
+xs*.<T>bar()
+y??.<T>baz()
+this.<List<String>>m()
+def n = x.y < z
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (method_invocation
+        function: (field_access
+          object: (identifier)
+          type_arguments: (type_arguments
+            (type_identifier)
+            (type_identifier))
+          field: (identifier))
+        arguments: (argument_list))))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (method_invocation
+        function: (field_access
+          object: (identifier)
+          type_arguments: (type_arguments
+            (type_identifier)
+            (type_identifier))
+          field: (identifier))
+        arguments: (argument_list))))
+  (expression_statement
+    (method_invocation
+      function: (safe_navigation_expression
+        object: (identifier)
+        type_arguments: (type_arguments
+          (type_identifier))
+        property: (identifier))
+      arguments: (argument_list
+        (number_literal))))
+  (expression_statement
+    (method_invocation
+      function: (spread_dot_expression
+        object: (identifier)
+        type_arguments: (type_arguments
+          (type_identifier))
+        property: (identifier))
+      arguments: (argument_list)))
+  (expression_statement
+    (method_invocation
+      function: (safe_chain_dot_expression
+        object: (identifier)
+        type_arguments: (type_arguments
+          (type_identifier))
+        property: (identifier))
+      arguments: (argument_list)))
+  (expression_statement
+    (method_invocation
+      function: (field_access
+        object: (identifier)
+        type_arguments: (type_arguments
+          (generic_type
+            base: (type_identifier)
+            arguments: (type_arguments
+              (type_identifier))))
+        field: (identifier))
+      arguments: (argument_list)))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (binary_expression
+        left: (field_access
+          object: (identifier)
+          field: (identifier))
+        right: (identifier)))))

@@ -586,10 +586,46 @@ static inline bool is_member_access_start(int32_t c) {
     return c == '.' || c == '?' || c == '*';
 }
 
+// Apache `pathElement` — explicit type arguments between a member access's
+// operator and its name (`Collections.<String>emptyList()`, `x?.<T>m 1`),
+// where the access is not `.@` or `.&`. Skips them when `<` starts here: up
+// to the `>` that closes the first `<`, on the line, through names, dots,
+// commas, `?`, `&`, brackets and spaces. Such an access is no part of a
+// nested type's name, so `dot` is cleared. Returns false on anything else
+// in them, which no type argument holds, and true when no `<` starts here.
+static bool skip_access_type_arguments(TSLexer *lexer, bool *dot) {
+    if (lexer->lookahead != '<') {
+        return true;
+    }
+    *dot = false;
+    unsigned depth = 0;
+    // Bounded by the line: a line break or the end of input stops it.
+    for (;;) {
+        int32_t c = lexer->lookahead;
+        if (lexer->eof(lexer) || is_line_break(c)) {
+            return false;
+        }
+        lexer->advance(lexer, false);
+        if (c == '<') {
+            depth++;
+        } else if (c == '>') {
+            if (--depth == 0) {
+                return true;
+            }
+        } else if (!(is_identifier_char(c) || c == '.' || c == ',' || c == '?'
+                     || c == '&' || c == '[' || c == ']' || c == ' '
+                     || c == '\t')) {
+            return false;
+        }
+    }
+}
+
 // Consumes one of the operators that join the names of a
 // parenthesis-free call's receiver: `.`, `?.`, `??.`, `*.`, `.&`, `.@`,
-// `?.@`, `??.@` and `*.@`, and clears `dot` unless it is `.`. Returns
-// false, with input consumed, on anything else.
+// `?.@`, `??.@` and `*.@`, and clears `dot` unless it is `.`. After `.`,
+// `?.`, `??.` and `*.` it also consumes explicit type arguments
+// (`skip_access_type_arguments`). Returns false, with input consumed, on
+// anything else.
 static bool read_member_access(TSLexer *lexer, bool *dot) {
     if (lexer->lookahead != '.') {
         *dot = false;
@@ -600,8 +636,9 @@ static bool read_member_access(TSLexer *lexer, bool *dot) {
             if (lexer->lookahead == '&' || lexer->lookahead == '@') {
                 *dot = false;
                 lexer->advance(lexer, false);
+                return true;
             }
-            return true;
+            return skip_access_type_arguments(lexer, dot);
         case '?':
             lexer->advance(lexer, false);
             if (lexer->lookahead == '?') {
@@ -620,8 +657,9 @@ static bool read_member_access(TSLexer *lexer, bool *dot) {
     lexer->advance(lexer, false);
     if (lexer->lookahead == '@') {
         lexer->advance(lexer, false);
+        return true;
     }
-    return true;
+    return skip_access_type_arguments(lexer, dot);
 }
 
 // Consumes member accesses, each an operator and a name, for as long as

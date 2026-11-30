@@ -326,7 +326,7 @@ issue #246's "Suggested fix" path 1.
 | `<..<` | `range_expression` | `start`, `operator: "<..<"`, `end` | |
 | `?.` | `safe_navigation_expression` | `object`, `property` | `property` is `identifier` or `quoted_identifier`. |
 | `??.` | `safe_chain_dot_expression` | `object`, `property` | **Groovy 4+.** Per `apache/groovy:GroovyLexer.g4:849` (`SAFE_CHAIN_DOT`), distinct from `?.`. Where `?.` only short-circuits when the *immediate* receiver is null, `??.` propagates null through the whole chain (Apache's own docstring: "safer than `?.`"). v1 of this spec omitted it; restored in v2. |
-| `.` | `field_access` | `object`, `field` | The plain dot. |
+| `.` | `field_access` | `object`, `type_arguments`, `field` | The plain dot. Explicit type arguments come between the dot and the name (`Collections.<String>emptyList()`), as Apache's `pathElement` takes `nonWildcardTypeArguments` in the place of `@`; so do they after `?.`, `??.` and `*.`, with the same field. No comparison may start after a dot, so the `<` has one reading. |
 | `.&` | `method_pointer_expression` | `object`, `method` | Distinct kind. |
 | `.@` | `direct_field_access_expression` | `object`, `field` | Distinct kind. |
 | `?.@` | `safe_direct_field_access_expression` | `object`, `field` | Distinct kind. Apache `pathElement` takes the `@` after `SAFE_DOT`, `SAFE_CHAIN_DOT` and `SPREAD_DOT` as after `DOT`. |
@@ -2827,7 +2827,10 @@ includes `new`, `switch`, `true`, `false` and `null`, the words that
 start a value as keywords. `super`, `permits`, `pipeline` and `_` are
 names to Groovy and are none, and so is `static` before a `.`.
 Member accesses: each `.`, `?.`, `??.`, `*.`, `.&`, `.@`, `?.@`, `??.@`
-or `*.@` followed by a name, with no space anywhere.
+or `*.@` followed by a name, with no space anywhere. After `.`, `?.`,
+`??.` and `*.`, explicit type arguments may come before the name
+(`Foo.<String>bar 'a'`): a `<` to the `>` that closes it on the line,
+holding only names, dots, commas, `?`, `&`, brackets, spaces and tabs.
 The first argument: after spaces, tabs and line escapes, but no line
 break and no comment, a digit, `'`, `"`, the `$/` of a dollar-slashy
 string (§5.7), the word `true`, `false` or
@@ -4843,7 +4846,9 @@ declaration whose next line goes on with it (`String s` then `.trim()` is
 reads the slashy string `/= 2 /`, which this scanner does not start with
 `=`), and a resource without an initializer (`try (String s) { }`, an
 `ERROR`, which Groovy declares). Modifiers other than `final` before the
-type (`static String s`) stay an `ERROR` (§4). In an interpolation no
+type make a field in a script (`@Field static Integer d = 333`, §4) and
+stay an `ERROR` in a block (`static String s`), where Groovy declares no
+field. In an interpolation no
 statement is taken, so `"${String s}"` stays an `ERROR`.
 
 Of 394,000 fuzzed inputs made from templates of types, names, separators
