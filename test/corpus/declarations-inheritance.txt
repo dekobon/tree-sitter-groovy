@@ -170,3 +170,51 @@ trait T<X> extends A<X> implements B<X> { }
         arguments: (type_arguments
           (type_identifier))))
     body: (class_body)))
+
+==================
+Type annotations on supertypes
+==================
+
+class Subject extends @Marked Object implements @A Runnable, @B(1) Serializable { }
+interface I extends @A J, K { }
+trait T extends @A U { }
+
+---
+
+(source_file
+  (class_declaration
+    name: (identifier)
+    (superclass
+      (annotation
+        name: (qualified_name
+          (identifier)))
+      (type_identifier))
+    (super_interfaces
+      (annotation
+        name: (qualified_name
+          (identifier)))
+      (type_identifier)
+      (annotation
+        name: (qualified_name
+          (identifier))
+        arguments: (argument_list
+          (number_literal)))
+      (type_identifier))
+    body: (class_body))
+  (interface_declaration
+    name: (identifier)
+    (extends_interfaces
+      (annotation
+        name: (qualified_name
+          (identifier)))
+      (type_identifier)
+      (type_identifier))
+    body: (class_body))
+  (trait_declaration
+    name: (identifier)
+    (extends_interfaces
+      (annotation
+        name: (qualified_name
+          (identifier)))
+      (type_identifier))
+    body: (class_body)))

@@ -1689,3 +1689,48 @@ fn reparse_after_annotated_untyped_declaration_edits_matches_parse_from_scratch(
     );
 }
 
+/// A script's fields (`@Field static Integer d = 333`), which a modifier
+/// other than `final` makes, beside the local that `final` alone keeps,
+/// and the modifiers, annotations and types after `def` and `var` (#128).
+/// Each text has a `final String s = 'a'` first, whose readings (a typed
+/// local, or `final String` and `s = 'a'`) the parser keeps as stack
+/// versions past its line. While `_def_modifier` and `_var_modifier` were
+/// nodes, a reparse reused the old `def` as a whole `_def_modifier` before
+/// a modifier typed after it (`def static g() { }`), where nothing may
+/// follow it, so the version that held the typed local died and the line
+/// before the edit came back as `final String` and `s = 'a'`.
+#[test]
+fn reparse_after_def_and_var_modifier_edits_matches_parse_from_scratch() {
+    assert_every_edit_reparses(
+        &[
+            "final String s = 'a'\n@Field static Integer d = 333\ndef g() { d }\n",
+            "final String s = 'a'\n@Field static Map m = [\n  a: 1,\n]\ndef g() { d }\n",
+            "final String s = 'a'\n@Field private static final int Z = 4\nstatic x = 1\nstatic foo(a) { a }\n",
+            "final String s = 'a'\nvar x = 1\nvar @A y = 2\n@Field w = 1\n",
+            "final int n = 1\ndef (a, b) = l\nvar (c, d) = l\n",
+            "final String s = 'a'\ndef static String m() { }\ndef <T> T first(xs) { }\n",
+            "class C {\n  final String s = 'a'\n  def g() { }\n  var h = 1\n}\n",
+            "def f(final String s, def x) { }\nxs.each { final String t, def u -> }\n",
+        ],
+        &["", " ", "\n", "static ", "final ", "def ", "var ", "@A ", "String ", "=", "("],
+    );
+}
+
+/// Explicit type arguments after a member access, in a value and in a
+/// parenthesis-free call (`Collections.<String>emptyList()`,
+/// `Foo.<String>bar 'a'`); a method with no body and no return type
+/// (`protected abstract search()`); and type annotations on supertypes.
+/// Each reading turns on a word an edit may add or remove: the `<` after a
+/// dot, the `{` of a constructor's body, an `@`.
+#[test]
+fn reparse_after_type_argument_and_bodyless_method_edits_matches_parse_from_scratch() {
+    assert_every_edit_reparses(
+        &[
+            "def e = Collections.<String, Integer>emptyMap()\nx?.<T>m(1)\nFoo.<String>bar 'a'\na < b\n",
+            "abstract class A {\n  protected abstract search() throws E\n  @Option flag()\n  A(x) { }\n}\n",
+            "interface I {\n  @Option boolean f1()\n  @Option f4()\n  @Option int age()\n}\n",
+            "class S extends @M Object implements @A R, @B(1) T { }\ninterface I extends @A J { }\n",
+        ],
+        &["", " ", "\n", "<T>", "<", ".", "{ }", "(", "@A ", "static "],
+    );
+}

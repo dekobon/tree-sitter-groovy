@@ -9363,3 +9363,33 @@ c = { foo a, b = $/->/$ -> a }
               (string_fragment))))
         (expression_statement
           (identifier))))))
+
+==================
+Explicit type arguments in a parenthesis-free call's receiver
+==================
+
+Foo.<String>bar "a"
+a.b.<T>c x: 1
+
+---
+
+(source_file
+  (command_chain
+    receiver: (field_access
+      object: (identifier)
+      type_arguments: (type_arguments
+        (type_identifier))
+      field: (identifier))
+    argument: (string_literal
+      (string_fragment)))
+  (command_chain
+    receiver: (field_access
+      object: (field_access
+        object: (identifier)
+        field: (identifier))
+      type_arguments: (type_arguments
+        (type_identifier))
+      field: (identifier))
+    argument: (named_argument
+      key: (identifier)
+      value: (number_literal))))

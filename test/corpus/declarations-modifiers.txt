@@ -2412,7 +2412,7 @@ def m() {
         value: (identifier)))))
 
 ==================
-A modifier other than final before an annotated local in a script (error recovery)
+A modifier other than final before an annotated local in a script is a field
 ==================
 
 public @Foo
@@ -2422,14 +2422,16 @@ println x
 ---
 
 (source_file
-  (ERROR
+  (field_declaration
     (annotation
       name: (qualified_name
         (identifier)))
-    (type_identifier)
-    (identifier)
-    (identifier)
-    (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)))
+  (command_chain
+    receiver: (identifier)
+    argument: (identifier)))
 
 ==================
 Annotations after def on a local, a multi-assignment and a method
