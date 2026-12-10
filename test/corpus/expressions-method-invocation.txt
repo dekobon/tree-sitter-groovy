@@ -2206,3 +2206,81 @@ def n = x.y < z
           object: (identifier)
           field: (identifier))
         right: (identifier)))))
+
+==================
+Explicit type arguments after a member access in parentheses on the next line and in a lambda default
+==================
+
+foo
+(Foo.<String>bar 'a')
+foo
+(Foo.<String>bar a: 1)
+foo
+(Collections.<String, Integer>emptyMap())
+def f = (a = Collections.<String, Integer>emptyMap()) -> a
+foo
+(a..<b, c)
+
+---
+
+(source_file
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (parenthesized_expression
+      (command_chain
+        receiver: (field_access
+          object: (identifier)
+          type_arguments: (type_arguments
+            (type_identifier))
+          field: (identifier))
+        argument: (string_literal))))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (parenthesized_expression
+      (command_chain
+        receiver: (field_access
+          object: (identifier)
+          type_arguments: (type_arguments
+            (type_identifier))
+          field: (identifier))
+        argument: (named_argument
+          key: (identifier)
+          value: (number_literal)))))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (parenthesized_expression
+      (method_invocation
+        function: (field_access
+          object: (identifier)
+          type_arguments: (type_arguments
+            (type_identifier)
+            (type_identifier))
+          field: (identifier))
+        arguments: (argument_list))))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (lambda_expression
+        parameters: (formal_parameters
+          (formal_parameter
+            name: (identifier)
+            default: (method_invocation
+              function: (field_access
+                object: (identifier)
+                type_arguments: (type_arguments
+                  (type_identifier)
+                  (type_identifier))
+                field: (identifier))
+              arguments: (argument_list))))
+        body: (identifier))))
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list
+        (range_expression
+          start: (identifier)
+          end: (identifier))
+        (identifier)))))

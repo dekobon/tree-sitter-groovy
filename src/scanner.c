@@ -5099,7 +5099,9 @@ static inline bool spend_lambda_item(unsigned *items) {
 //
 // A `<` right after a capitalized name, with no bracket open, opens type
 // arguments (`new HashMap<String, Integer>()`, `x as Map<K, V>`), whose
-// commas end no default value, as in `parentheses_open_statement`. At
+// commas end no default value, as in `parentheses_open_statement`; so does
+// one right after a member access's `.` (`Collections.<K, V>emptyMap()`,
+// `skip_access_type_arguments`), but not after `..`. At
 // anything type arguments do not hold, the `<` was an operator after all
 // (`a = X<b, c = d`); the commas read since cannot be read again, and the
 // parameters they started are read as the default's tokens.
@@ -5170,6 +5172,26 @@ static bool skip_lambda_tokens(
         }
         bool after_type_name = type_name;
         type_name = false;
+        if (c == '.') {
+            // A member access, whose explicit type arguments
+            // (`Collections.<String, Integer>emptyMap()`) are one item:
+            // their commas end no default value. `..<` is a range.
+            advance(lexer);
+            slash_state_after_punctuation(&state, c, lexer->lookahead);
+            if (lexer->lookahead == '.') {
+                advance(lexer);
+                if (lexer->lookahead == '<') {
+                    advance(lexer);
+                }
+                slash_state_after_operator(&state);
+            } else {
+                bool dot = false;
+                if (!skip_access_type_arguments(lexer, &dot)) {
+                    return false;
+                }
+            }
+            continue;
+        }
         if (c == '(' || c == '[' || c == '{') {
             depth++;
         } else if (c == ')' || c == ']' || c == '}') {
@@ -5691,7 +5713,10 @@ static bool skip_string(TSLexer *lexer) {
 // arguments there too. A `<` right after a capitalized name opens type
 // arguments (`(data as Map<String, Object>)`, `(Map<K, V>) m`), whose
 // commas are no element's; at anything type arguments do not hold, the
-// `<` was an operator after all, and the commas count.
+// `<` was an operator after all, and the commas count. So do explicit type
+// arguments after a member access's `.`, `?.`, `??.` or `*.`
+// (`(Collections.<K, V>emptyMap())`, `(Foo.<T>bar 'a')`), which keep the
+// receiver going.
 //
 // The elements are read as Groovy's tokens within the budget of the lambda
 // look-ahead. Where the reading cannot go on (the end of the budget or the
@@ -5834,6 +5859,14 @@ static bool parentheses_open_statement(TSLexer *lexer, bool no_close_ahead) {
                 if (c == '.') {
                     if (lexer->lookahead == '&' || lexer->lookahead == '@') {
                         advance(lexer);
+                    } else if (lexer->lookahead == '.') {
+                        // A range, `..` or `..<`: no access.
+                        advance(lexer);
+                        if (lexer->lookahead == '<') {
+                            advance(lexer);
+                        }
+                        receiver = false;
+                        continue;
                     }
                 } else if (c == '?') {
                     if (lexer->lookahead == '?') {
@@ -5858,6 +5891,14 @@ static bool parentheses_open_statement(TSLexer *lexer, bool no_close_ahead) {
                 }
                 if (dot && lexer->lookahead == '@') {
                     advance(lexer);
+                } else if (dot && lexer->lookahead == '<') {
+                    // Explicit type arguments, whose commas are no
+                    // element's (`Collections.<K, V>emptyMap()`).
+                    bool type_dot = false;
+                    if (!skip_access_type_arguments(lexer, &type_dot)) {
+                        known = false;
+                        break;
+                    }
                 }
                 if (dot) {
                     state.operand = false;
