@@ -1150,3 +1150,41 @@ bar = 1
     (variable_declarator
       name: (identifier)
       value: (number_literal))))
+
+==================
+Script fields with several declarators
+==================
+
+@Field static int a = 1, b = 2
+static c = 1, d
+@Field static def e = 1, f
+
+---
+
+(source_file
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (field_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))
+    (variable_declarator
+      name: (identifier)))
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))
+    (variable_declarator
+      name: (identifier))))

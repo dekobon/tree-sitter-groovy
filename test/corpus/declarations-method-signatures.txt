@@ -821,3 +821,28 @@ record R(int a) {
             (identifier)))
         name: (identifier)
         parameters: (formal_parameters)))))
+
+==================
+Bodyless methods with no return type in a trait
+==================
+
+trait T {
+  abstract search()
+  @Option flag()
+}
+
+---
+
+(source_file
+  (trait_declaration
+    name: (identifier)
+    body: (class_body
+      (method_declaration
+        name: (identifier)
+        parameters: (formal_parameters))
+      (method_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        name: (identifier)
+        parameters: (formal_parameters)))))

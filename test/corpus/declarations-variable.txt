@@ -4891,3 +4891,26 @@ A keyword after final and annotations where a statement starts is an error
 final @A while = 1
 
 ---
+
+==================
+Modifiers other than final before a typed local in a block are not accepted
+:error
+==================
+
+def m() {
+  final @A static int x = 1
+}
+
+---
+
+==================
+Static before a blank typed local in a block is not accepted
+:error
+==================
+
+def m() {
+  static String s
+}
+
+---
+

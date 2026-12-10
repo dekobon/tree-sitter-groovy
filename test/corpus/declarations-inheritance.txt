@@ -218,3 +218,25 @@ trait T extends @A U { }
           (identifier)))
       (type_identifier))
     body: (class_body)))
+
+==================
+Annotations on every interface an interface extends
+==================
+
+interface I extends @A J, @B K { }
+
+---
+
+(source_file
+  (interface_declaration
+    name: (identifier)
+    (extends_interfaces
+      (annotation
+        name: (qualified_name
+          (identifier)))
+      (type_identifier)
+      (annotation
+        name: (qualified_name
+          (identifier)))
+      (type_identifier))
+    body: (class_body)))
