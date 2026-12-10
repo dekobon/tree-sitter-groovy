@@ -2453,14 +2453,30 @@ module.exports = grammar({
     // here"), which this grammar does not check. With `final` alone
     // among the modifiers the words are a local_variable_declaration as
     // well, which SCRIPT_FIELD_WEIGHT lets win: `final String s = 'a'`
-    // stays a local.
+    // stays a local. `def` and `var` may follow the modifiers, as in
+    // field_declaration (`@Field static def x = 1`,
+    // `@Field private def String s = 'a'`), the type after them opened by
+    // `_declaration_start` (§6.21). A type straight after the modifiers
+    // takes no `_declaration_start`: the token would be valid after `final`
+    // too, and take `final String s = 'a'` from the local. So, as after
+    // `final` and in a type body, a type and a name on the next line are one
+    // declaration (`@Field static Foo` then `bar = 1`), where Groovy ends
+    // the statement at the line break.
     // Only a script takes the rule: in a block Groovy declares no field.
     _script_field_declaration: $ => {
       const head = seq(repeat($.annotation), $._modifiers);
+      const keyword = choice($._def_modifier, $._var_modifier);
       return choice(
         weighted(SCRIPT_FIELD_WEIGHT, seq(
           head,
+          optional(seq(keyword, $._declaration_start)),
           field('type', $._type),
+          $.variable_declarator,
+          repeat(seq(',', $.variable_declarator)),
+        )),
+        weighted(SCRIPT_FIELD_WEIGHT, seq(
+          head,
+          keyword,
           $.variable_declarator,
           repeat(seq(',', $.variable_declarator)),
         )),

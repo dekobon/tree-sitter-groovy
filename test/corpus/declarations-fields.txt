@@ -1079,3 +1079,74 @@ static void main(String[] args) { }
           (type_identifier))
         name: (identifier)))
     body: (block)))
+
+==================
+Script fields with def or var after their modifiers
+==================
+
+@Field static def x = 1
+@Field private def String s = "a"
+@Field static var v = 2
+static def y = 3
+@Field static def final List<String> names = []
+
+---
+
+(source_file
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)
+      value: (string_literal
+        (string_fragment))))
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (field_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (generic_type
+      base: (type_identifier)
+      arguments: (type_arguments
+        (type_identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (list_literal))))
+
+==================
+A script field's type and name on two lines are one declaration, as after final (known divergence)
+==================
+
+@Field static Foo
+bar = 1
+
+---
+
+(source_file
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))))
