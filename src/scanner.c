@@ -4803,8 +4803,8 @@ static AccessRest read_closure_access_rest(
     if (c == '?') {
         advance(input);
         if (input->lookahead != '[') {
-            // `?.`, `??.`, `?.@` or `??.@`, as `read_member_access` reads
-            // them.
+            // `?.`, `??.`, `?.@` or `??.@`, with explicit type arguments
+            // after `?.` and `??.`, as `read_member_access` reads them.
             if (input->lookahead == '?') {
                 advance(input);
             }
@@ -4814,8 +4814,11 @@ static AccessRest read_closure_access_rest(
             advance(input);
             if (input->lookahead == '@') {
                 advance(input);
+                return NEXT_ACCESS;
             }
-            return NEXT_ACCESS;
+            bool dot = false;
+            return skip_access_type_arguments(input, &dot) ? NEXT_ACCESS
+                                                           : ACCESS_STOP;
         }
         c = '[';
     }
