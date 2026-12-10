@@ -11,7 +11,9 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 - A script statement whose modifiers hold one other than `final` is a
   `field_declaration`: `@Field static Integer delay = 333`,
-  `@Field private static final int Z = 4`, `static x = 1`. Apache's
+  `@Field private static final int Z = 4`, `static x = 1`, also with
+  `def` or `var` after the modifiers (`@Field static def x = 1`,
+  `@Field private def String s = "a"`). Apache's
   `localVariableDeclaration` takes any `modifiers`, and Groovy compiles
   these when `@Field` makes the local a field; without `@Field` its
   AstBuilder rejects the modifier, which this grammar does not check.
@@ -21,28 +23,34 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   the next declarations and methods: in a Hubitat driver, which declares
   its settings so, one `ERROR` held a dozen `@Field` maps and a method.
   `node-types.json` adds `field_declaration` to the children of
-  `source_file`.
+  `source_file`. (#132)
 - Explicit type arguments after `.`, `?.`, `??.` and `*.`
   (`Collections.<String>emptyList()`, `x?.<T>m(1)`, `xs*.<T>m()`), as
   Apache's `pathElement` takes `nonWildcardTypeArguments`: a
-  `type_arguments` field of `field_access`,
+  `type_arguments` field, with no wildcard of its own (`x.<?>m()` stays
+  an `ERROR`; `x.<List<?>>m()` parses), of `field_access`,
   `safe_navigation_expression`, `safe_chain_dot_expression` and
   `spread_dot_expression`, before the name. A parenthesis-free call's
   receiver takes them too (`Foo.<String>bar 'a'`), which the scanner
-  reads for the statement's start (`SPECIFICATION.md` §6.14). Each was
-  an `ERROR`, as at v0.7.0.
+  reads for the statement's start (`SPECIFICATION.md` §6.14), after a
+  closure call (§6.24), in parentheses on the next line (§6.18) and in
+  a lambda parameter's default (§6.17). Each was an `ERROR`, as at
+  v0.7.0. (#132)
 - A method with annotations or modifiers, no return type and no body in
   a class, interface, trait or record body (`protected abstract
   search()`, an interface's `@Option flag4()`), as Apache's
   `methodDeclaration` takes `methodBody?`. The constructor's rule took
   the name, and the missing body was an `ERROR` that ran on to the next
   member. A constructor keeps its tree. In an enum body, where a member
-  may follow the constants without `;`, `@A f()` stays an `ERROR`.
+  may follow the constants without `;`, `@A f()` stays an `ERROR`; its
+  member list is a symbol of its own now (`aux_sym_enum_body_repeat2`),
+  which moves the ids of the symbols after it, the alias kinds
+  included. (#132)
 - Type annotations on a supertype after `extends` or `implements`
   (`class S extends @Marked Object implements @A R`), as Apache's
   `superClass` and `typeList` take `typeType`. Each `annotation` is a
   child of `superclass`, `super_interfaces` or `extends_interfaces`
-  before its type.
+  before its type. (#132)
 
 ### Fixed
 
@@ -58,7 +66,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   with no `ERROR`. `_def_modifier` and `_var_modifier` are inlined now,
   as `_modifiers` is, so a reparse reuses their leaves.
   `incremental_reparse.rs` tries every edit of eight texts with each of
-  these words.
+  these words. (#132)
 
 ### Changed
 

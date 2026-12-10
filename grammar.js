@@ -2199,9 +2199,10 @@ module.exports = grammar({
     // Apache's `modifier` and `variableModifier` count `def` as a
     // modifier, so either may follow it, as they follow any other
     // modifier (`_modifiers`). Annotations before `def` stay in the
-    // declaration's own `repeat($.annotation)`. A hidden rule rather than a
-    // `seq` in each declaration: it costs 167 states, where a copy of `def`
-    // and its annotations in each cost 423. The compact constructor's
+    // declaration's own `repeat($.annotation)`. The rule is inlined, as
+    // `_modifiers` is, so that a reparse reuses its leaves rather than a
+    // whole `_def_modifier` (#128, #132); inlined, each declaration that
+    // takes it holds a copy of its states. The compact constructor's
     // `def` takes it too, or the two conflict at `def`. A method's head
     // takes type parameters and a return type after it
     // (`defMethodModifier`), and a nested type's modifiers take it
@@ -2663,12 +2664,17 @@ module.exports = grammar({
     // anonymous class body, unsupported); both stay errors.
     //
     // The four member repeats are spelled out, and must stay
-    // identical to the one in `class_body`, so that the generator
-    // folds all five into one aux symbol (`aux_sym_class_body_repeat1`).
-    // A differing copy, or a hidden rule that is not inlined, adds a
-    // symbol and renumbers every id after it — the alias kinds
-    // `named_argument`, `quoted_identifier` and `type_identifier`
-    // included — which a patch release must not do.
+    // identical to each other, so that the generator folds them into one
+    // aux symbol (`aux_sym_enum_body_repeat2`). They differ from the one
+    // in `class_body`, which also takes a method with no body and no
+    // return type (`_bodyless_untyped_method_declaration`): here `@A f()`
+    // after the constants would be a constant too. Until that split
+    // (#132) all five folded into `aux_sym_class_body_repeat1`; it added
+    // a symbol and renumbered every id after it, so the release that
+    // carries it is a minor one. Another differing copy, or a hidden rule
+    // that is not inlined, adds a symbol and renumbers every id after it
+    // — the alias kinds `named_argument`, `quoted_identifier` and
+    // `type_identifier` included — which a patch release must not do.
     enum_declaration: $ => seq(
       repeat($.annotation),
       optional($._type_modifiers),
