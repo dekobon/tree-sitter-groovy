@@ -324,15 +324,15 @@ issue #246's "Suggested fix" path 1.
 | `..<` | `range_expression` | `start`, `operator: "..<"`, `end` | |
 | `<..` | `range_expression` | `start`, `operator: "<.."`, `end` | |
 | `<..<` | `range_expression` | `start`, `operator: "<..<"`, `end` | |
-| `?.` | `safe_navigation_expression` | `object`, `property` | `property` is `identifier` or `quoted_identifier`. |
-| `??.` | `safe_chain_dot_expression` | `object`, `property` | **Groovy 4+.** Per `apache/groovy:GroovyLexer.g4:849` (`SAFE_CHAIN_DOT`), distinct from `?.`. Where `?.` only short-circuits when the *immediate* receiver is null, `??.` propagates null through the whole chain (Apache's own docstring: "safer than `?.`"). v1 of this spec omitted it; restored in v2. |
-| `.` | `field_access` | `object`, `field` | The plain dot. |
+| `?.` | `safe_navigation_expression` | `object`, `type_arguments`, `property` | `property` is `identifier` or `quoted_identifier`. |
+| `??.` | `safe_chain_dot_expression` | `object`, `type_arguments`, `property` | **Groovy 4+.** Per `apache/groovy:GroovyLexer.g4:849` (`SAFE_CHAIN_DOT`), distinct from `?.`. Where `?.` only short-circuits when the *immediate* receiver is null, `??.` propagates null through the whole chain (Apache's own docstring: "safer than `?.`"). v1 of this spec omitted it; restored in v2. |
+| `.` | `field_access` | `object`, `type_arguments`, `field` | The plain dot. Explicit type arguments come between the dot and the name (`Collections.<String>emptyList()`), as Apache's `pathElement` takes `nonWildcardTypeArguments` in the place of `@`; so do they after `?.`, `??.` and `*.`, with the same field. They are a `typeList`: a wildcard may be nested in one (`x.<List<?>>m()`) but is none of them (`x.<?>m()` is an `ERROR`). No comparison may start after a dot, so the `<` has one reading. |
 | `.&` | `method_pointer_expression` | `object`, `method` | Distinct kind. |
 | `.@` | `direct_field_access_expression` | `object`, `field` | Distinct kind. |
 | `?.@` | `safe_direct_field_access_expression` | `object`, `field` | Distinct kind. Apache `pathElement` takes the `@` after `SAFE_DOT`, `SAFE_CHAIN_DOT` and `SPREAD_DOT` as after `DOT`. |
 | `??.@` | `safe_chain_direct_field_access_expression` | `object`, `field` | Distinct kind. |
 | `*.@` | `spread_direct_field_access_expression` | `object`, `field` | Distinct kind: `people*.@name` reads the field of each element, where `people*.name` calls each getter. |
-| `*.` | `spread_dot_expression` | `object`, `property` | Property/method access. |
+| `*.` | `spread_dot_expression` | `object`, `type_arguments`, `property` | Property/method access. |
 | `*` (prefix in arg) | `spread_arguments` | `value` | Only valid inside argument lists, list literals and subscripts. |
 | `*:` (prefix in map) | `spread_map_entry` | `value` | Only valid inside map literals. |
 | `?[]` | `safe_subscript_expression` | `object`, `index` | Distinct from regular `subscript`. `index` repeats, as for `[]`. |
@@ -2827,7 +2827,10 @@ includes `new`, `switch`, `true`, `false` and `null`, the words that
 start a value as keywords. `super`, `permits`, `pipeline` and `_` are
 names to Groovy and are none, and so is `static` before a `.`.
 Member accesses: each `.`, `?.`, `??.`, `*.`, `.&`, `.@`, `?.@`, `??.@`
-or `*.@` followed by a name, with no space anywhere.
+or `*.@` followed by a name, with no space anywhere. After `.`, `?.`,
+`??.` and `*.`, explicit type arguments may come before the name
+(`Foo.<String>bar 'a'`): a `<` to the `>` that closes it on the line,
+holding only names, dots, commas, `?`, `&`, brackets, spaces and tabs.
 The first argument: after spaces, tabs and line escapes, but no line
 break and no comment, a digit, `'`, `"`, the `$/` of a dollar-slashy
 string (§5.7), the word `true`, `false` or
@@ -3850,7 +3853,10 @@ starts no first argument of a call, so a value that is no lambda there
 is no call either.
 
 In a default, a `<` right after a capitalized name with no bracket open
-opens type arguments, whose commas end no parameter, as in §6.18:
+opens type arguments, whose commas end no parameter, as in §6.18, and so
+do explicit type arguments right after a member access's `.`
+(`(a = Collections.<K, V>emptyMap()) -> a`), read to their `>` on the
+line as §6.14 reads them; `..<` is a range:
 `(m = new HashMap<String, Integer>()) -> m` and
 `(a = x as Map<String, Object>, b) -> a` are lambdas. At anything type
 arguments do not hold the `<` was an operator, and the commas read
@@ -4045,7 +4051,10 @@ here) and STATEMENT_PAREN is, and:
     a string (`(foo 1, 2)`, `(sh script: 'x', returnStdout: true)`).
   - Type arguments open at a `<` right after a capitalized name
     (`(data as Map<String, Object>)`, `(Map<K, V>) m`) and close at the
-    matching `>`. At anything else than a name, `.`, `,`, `?`, `&`, a
+    matching `>`. Explicit type arguments right after `.`, `?.`, `??.`
+    or `*.` (not `..`) are read to their `>` on the line as §6.14 reads
+    them, and a receiver's accesses go on past them
+    (`(Collections.<K, V>emptyMap())`, `(Foo.<T>bar 'a')`). At anything else than a name, `.`, `,`, `?`, `&`, a
     bracket or another `<` or `>` inside them, the `<` was an operator,
     and the commas read inside them count.
   - The elements are read as Groovy's tokens: brackets counted,
@@ -4843,7 +4852,9 @@ declaration whose next line goes on with it (`String s` then `.trim()` is
 reads the slashy string `/= 2 /`, which this scanner does not start with
 `=`), and a resource without an initializer (`try (String s) { }`, an
 `ERROR`, which Groovy declares). Modifiers other than `final` before the
-type (`static String s`) stay an `ERROR` (§4). In an interpolation no
+type make a field in a script (`@Field static Integer d = 333`, §4) and
+stay an `ERROR` in a block (`static String s`), where Groovy declares no
+field. In an interpolation no
 statement is taken, so `"${String s}"` stays an `ERROR`.
 
 Of 394,000 fuzzed inputs made from templates of types, names, separators
@@ -5212,7 +5223,9 @@ scanner decides there, and that `{` follows on its line:
   - past spaces, line breaks and comments a member access must follow
     the `}`: `.` other than `..`, `?.`, `??.`, `*.`, `.&`, `.@`, `?.@`,
     `??.@`, `*.@` or `::`;
-  - then each access's name (trivia and line breaks between them), the
+  - then each access's name (trivia and line breaks between them; after
+    `.`, `?.`, `??.` and `*.` explicit type arguments may come before
+    it, read as §6.14 reads them), the
     brackets after it (`(…)`, `[…]`, `?[…]`, `{…}`, read past to the
     one that closes them, line breaks included), and after the last
     name or brackets on their line what follows.

@@ -4866,13 +4866,22 @@ def m() {
         body: (class_body)))))
 
 ==================
-A modifier after final and annotations where a statement starts is an error
-:error
+A modifier after final and annotations in a script is a field
 ==================
 
 final @A static int x = 1
 
 ---
+
+(source_file
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))))
 
 ==================
 A keyword after final and annotations where a statement starts is an error
@@ -4882,3 +4891,26 @@ A keyword after final and annotations where a statement starts is an error
 final @A while = 1
 
 ---
+
+==================
+Modifiers other than final before a typed local in a block are not accepted
+:error
+==================
+
+def m() {
+  final @A static int x = 1
+}
+
+---
+
+==================
+Static before a blank typed local in a block is not accepted
+:error
+==================
+
+def m() {
+  static String s
+}
+
+---
+

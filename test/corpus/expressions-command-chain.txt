@@ -9363,3 +9363,210 @@ c = { foo a, b = $/->/$ -> a }
               (string_fragment))))
         (expression_statement
           (identifier))))))
+
+==================
+Explicit type arguments in a parenthesis-free call's receiver
+==================
+
+Foo.<String>bar "a"
+a.b.<T>c x: 1
+
+---
+
+(source_file
+  (command_chain
+    receiver: (field_access
+      object: (identifier)
+      type_arguments: (type_arguments
+        (type_identifier))
+      field: (identifier))
+    argument: (string_literal
+      (string_fragment)))
+  (command_chain
+    receiver: (field_access
+      object: (field_access
+        object: (identifier)
+        field: (identifier))
+      type_arguments: (type_arguments
+        (type_identifier))
+      field: (identifier))
+    argument: (named_argument
+      key: (identifier)
+      value: (number_literal))))
+
+==================
+Explicit type arguments in a closure call's receiver
+==================
+
+foo { }.<String>bar 1
+foo { }?.<T>bar 1
+foo { }.a.<T>bar 1
+foo { }.a*.<T>bar 1
+foo { }.a?.<T>bar 1
+foo { }.a??.<T>bar x: 1
+foo { }.a?.<T>bar 1, 2
+
+---
+
+(source_file
+  (command_chain
+    receiver: (field_access
+      object: (method_invocation
+        function: (identifier)
+        closure: (closure))
+      type_arguments: (type_arguments
+        (type_identifier))
+      field: (identifier))
+    argument: (number_literal))
+  (command_chain
+    receiver: (safe_navigation_expression
+      object: (method_invocation
+        function: (identifier)
+        closure: (closure))
+      type_arguments: (type_arguments
+        (type_identifier))
+      property: (identifier))
+    argument: (number_literal))
+  (command_chain
+    receiver: (field_access
+      object: (field_access
+        object: (method_invocation
+          function: (identifier)
+          closure: (closure))
+        field: (identifier))
+      type_arguments: (type_arguments
+        (type_identifier))
+      field: (identifier))
+    argument: (number_literal))
+  (command_chain
+    receiver: (spread_dot_expression
+      object: (field_access
+        object: (method_invocation
+          function: (identifier)
+          closure: (closure))
+        field: (identifier))
+      type_arguments: (type_arguments
+        (type_identifier))
+      property: (identifier))
+    argument: (number_literal))
+  (command_chain
+    receiver: (safe_navigation_expression
+      object: (field_access
+        object: (method_invocation
+          function: (identifier)
+          closure: (closure))
+        field: (identifier))
+      type_arguments: (type_arguments
+        (type_identifier))
+      property: (identifier))
+    argument: (number_literal))
+  (command_chain
+    receiver: (safe_chain_dot_expression
+      object: (field_access
+        object: (method_invocation
+          function: (identifier)
+          closure: (closure))
+        field: (identifier))
+      type_arguments: (type_arguments
+        (type_identifier))
+      property: (identifier))
+    argument: (named_argument
+      key: (identifier)
+      value: (number_literal)))
+  (command_chain
+    receiver: (safe_navigation_expression
+      object: (field_access
+        object: (method_invocation
+          function: (identifier)
+          closure: (closure))
+        field: (identifier))
+      type_arguments: (type_arguments
+        (type_identifier))
+      property: (identifier))
+    argument: (number_literal)
+    argument: (number_literal)))
+
+==================
+Explicit type arguments after ?., ??. and *., nested ones, and in a value, in a parenthesis-free call's receiver
+==================
+
+x?.<T>m 1
+y??.<T>m 1
+xs*.<T>m 1
+Foo.<Map<String, List<Integer>>>bar "a"
+Foo.<List<? extends A>, C[]>bar 1
+def r = Foo.<String>bar "a"
+
+---
+
+(source_file
+  (command_chain
+    receiver: (safe_navigation_expression
+      object: (identifier)
+      type_arguments: (type_arguments
+        (type_identifier))
+      property: (identifier))
+    argument: (number_literal))
+  (command_chain
+    receiver: (safe_chain_dot_expression
+      object: (identifier)
+      type_arguments: (type_arguments
+        (type_identifier))
+      property: (identifier))
+    argument: (number_literal))
+  (command_chain
+    receiver: (spread_dot_expression
+      object: (identifier)
+      type_arguments: (type_arguments
+        (type_identifier))
+      property: (identifier))
+    argument: (number_literal))
+  (command_chain
+    receiver: (field_access
+      object: (identifier)
+      type_arguments: (type_arguments
+        (generic_type
+          base: (type_identifier)
+          arguments: (type_arguments
+            (type_identifier)
+            (generic_type
+              base: (type_identifier)
+              arguments: (type_arguments
+                (type_identifier))))))
+      field: (identifier))
+    argument: (string_literal
+      (string_fragment)))
+  (command_chain
+    receiver: (field_access
+      object: (identifier)
+      type_arguments: (type_arguments
+        (generic_type
+          base: (type_identifier)
+          arguments: (type_arguments
+            (wildcard
+              (type_identifier))))
+        (array_type
+          (type_identifier)))
+      field: (identifier))
+    argument: (number_literal))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (command_chain
+        receiver: (field_access
+          object: (identifier)
+          type_arguments: (type_arguments
+            (type_identifier))
+          field: (identifier))
+        argument: (string_literal
+          (string_fragment))))))
+
+==================
+What no type argument holds, after a closure call's dot, is no receiver
+:error
+==================
+
+foo { }.<T = 1>bar 1
+
+---
+

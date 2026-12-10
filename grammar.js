@@ -119,6 +119,13 @@ function weighted(steps, rule) {
  */
 const TYPED_FIELD_WEIGHT = 4;
 const MODIFIER_ONLY_FIELD_WEIGHT = -1;
+
+/**
+ * The weight of a script's field (`_script_field_declaration`), below a
+ * local's forms (TYPED_LOCAL_WEIGHT and no weight), so that where the only
+ * modifier is `final` the words stay a local_variable_declaration.
+ */
+const SCRIPT_FIELD_WEIGHT = -1;
 const COMPACT_CONSTRUCTOR_WEIGHT = TYPED_FIELD_WEIGHT - MODIFIER_ONLY_FIELD_WEIGHT + 1;
 
 /*
@@ -768,13 +775,15 @@ function commandArguments($) {
 /**
  * The member accesses that may join the names of a parenthesis-free
  * call's receiver (§5.5 item 2): the node each one is in an expression,
- * its operator, and the field of the name after the operator.
+ * its operator, the field of the name after the operator, and whether
+ * explicit type arguments may come before that name (Apache
+ * `pathElement`: not after `.&` or `.@`).
  */
 const COMMAND_PATH_ACCESSES = [
-  ['field_access', '.', 'field'],
-  ['safe_navigation_expression', '?.', 'property'],
-  ['safe_chain_dot_expression', '??.', 'property'],
-  ['spread_dot_expression', '*.', 'property'],
+  ['field_access', '.', 'field', true],
+  ['safe_navigation_expression', '?.', 'property', true],
+  ['safe_chain_dot_expression', '??.', 'property', true],
+  ['spread_dot_expression', '*.', 'property', true],
   ['method_pointer_expression', '.&', 'method'],
   ['direct_field_access_expression', '.@', 'field'],
   ['safe_direct_field_access_expression', '?.@', 'field'],
@@ -799,10 +808,12 @@ function commandPathRules(path, first) {
     [path]: $ => choice(...COMMAND_PATH_ACCESSES.map(([kind]) =>
       alias($[`${path}_${kind}`], $[kind]))),
   };
-  for (const [kind, operator, nameField] of COMMAND_PATH_ACCESSES) {
+  for (const [kind, operator, nameField, typeArguments] of COMMAND_PATH_ACCESSES) {
     rules[`${path}_${kind}`] = $ => seq(
       choice(first($), field('object', $[path])),
       operator,
+      ...(typeArguments ? [optional(field('type_arguments',
+        alias($._access_type_arguments, $.type_arguments)))] : []),
       field(nameField, reserved('property', $.identifier)),
     );
   }
@@ -1029,7 +1040,7 @@ module.exports = grammar({
   // call `(Foo)(y)(z)`. With the element directly in the list the cast
   // wins, as at v0.6.0 and as in Groovy; a hidden `_list_element` node
   // made the runtime keep the call. Inlined, it costs 3 parse states.
-  inline: $ => [$._list_element, $._modifiers],
+  inline: $ => [$._list_element, $._modifiers, $._def_modifier, $._var_modifier],
 
   // §5.2 — `new` is a hard keyword. Keyword extraction alone still
   // lexes it as `identifier` wherever the keyword has no action,
@@ -1461,6 +1472,7 @@ module.exports = grammar({
         $,
         alias($._script_method_declaration, $.method_declaration),
         alias($._def_typed_method_declaration, $.method_declaration),
+        alias($._script_field_declaration, $.field_declaration),
       ),
     ),
 
@@ -2088,20 +2100,25 @@ module.exports = grammar({
       )),
     ),
 
-    // §4 — class has a single super and zero-or-more interfaces.
-    superclass: $ => seq('extends', $._type),
+    // §4 — class has a single super and zero-or-more interfaces. Each type
+    // may carry type annotations (`extends @Marked Object`): Apache's
+    // `superClass` and `typeList` take `typeType`, which takes
+    // `annotationsOpt`.
+    superclass: $ => seq('extends', repeat($.annotation), $._type),
 
     super_interfaces: $ => seq(
       'implements',
+      repeat($.annotation),
       $._type,
-      repeat(seq(',', $._type)),
+      repeat(seq(',', repeat($.annotation), $._type)),
     ),
 
     // §4 — trait / interface list their super-interfaces with `extends`.
     extends_interfaces: $ => seq(
       'extends',
+      repeat($.annotation),
       $._type,
-      repeat(seq(',', $._type)),
+      repeat(seq(',', repeat($.annotation), $._type)),
     ),
 
     // §4 — Java-style modifiers. Each one is a hard reserved keyword
@@ -2182,9 +2199,10 @@ module.exports = grammar({
     // Apache's `modifier` and `variableModifier` count `def` as a
     // modifier, so either may follow it, as they follow any other
     // modifier (`_modifiers`). Annotations before `def` stay in the
-    // declaration's own `repeat($.annotation)`. A hidden rule rather than a
-    // `seq` in each declaration: it costs 167 states, where a copy of `def`
-    // and its annotations in each cost 423. The compact constructor's
+    // declaration's own `repeat($.annotation)`. The rule is inlined, as
+    // `_modifiers` is, so that a reparse reuses its leaves rather than a
+    // whole `_def_modifier` (#128, #132); inlined, each declaration that
+    // takes it holds a copy of its states. The compact constructor's
     // `def` takes it too, or the two conflict at `def`. A method's head
     // takes type parameters and a return type after it
     // (`defMethodModifier`), and a nested type's modifiers take it
@@ -2286,9 +2304,19 @@ module.exports = grammar({
     //
     // `_slash_divides`, never emitted, is valid after the `}` of this body
     // and of an annotation type's and a record's (§6.2).
+    //
+    // A method with no body and no return type
+    // (`_bodyless_untyped_method_declaration`) is a member here and in a
+    // record's body, but not in `enum_body`, where a member may follow the
+    // constants with no `;` and `@A f()` would be a constant too.
     class_body: $ => seq(
       '{',
-      repeat(choice($._class_member, $.block, ';')),
+      repeat(choice(
+        $._class_member,
+        alias($._bodyless_untyped_method_declaration, $.method_declaration),
+        $.block,
+        ';',
+      )),
       '}',
       optional($._slash_divides),
     ),
@@ -2313,6 +2341,24 @@ module.exports = grammar({
     // both field and method when the identifier is followed by `(`
     // and no return type precedes it.
     constructor_declaration: $ => constructorDeclaration($, optional($._modifiers)),
+
+    // §4 — a method with no `def`, no return type and no body after
+    // annotations or modifiers (`protected abstract search()`, an
+    // interface's `@Option flag4()`): Apache's `methodDeclaration` takes
+    // `methodBody?`, and Groovy declares an abstract method. Its head is
+    // the constructor's, at the constructor's precedence, so the two share
+    // their states up to where a body would start; without the rule the
+    // constructor's took the name and the missing body was an ERROR that
+    // ran on to the next member.
+    _bodyless_untyped_method_declaration: $ => prec.right(3, seq(
+      choice(
+        seq(repeat1($.annotation), optional($._modifiers)),
+        $._modifiers,
+      ),
+      field('name', $.identifier),
+      field('parameters', $.formal_parameters),
+      optional($.throws_clause),
+    )),
 
     // The constructor form for the member directly after an enum's
     // trailing comma (see `enum_declaration`). Only access modifiers
@@ -2398,6 +2444,52 @@ module.exports = grammar({
         repeat(seq(',', $.variable_declarator)),
       ),
     ),
+
+    // §4 — a script's field: modifiers other than `final` where a script
+    // statement starts (`@Field static Integer delay = 333`,
+    // `@Field private static final int Z = 4`). Apache's
+    // `localVariableDeclaration` takes any `modifiers`, and Groovy compiles
+    // these when `@Field` makes the local a field; without `@Field` its
+    // AstBuilder rejects the modifier ("Modifier 'static' not allowed
+    // here"), which this grammar does not check. With `final` alone
+    // among the modifiers the words are a local_variable_declaration as
+    // well, which SCRIPT_FIELD_WEIGHT lets win: `final String s = 'a'`
+    // stays a local. `def` and `var` may follow the modifiers, as in
+    // field_declaration (`@Field static def x = 1`,
+    // `@Field private def String s = 'a'`), the type after them opened by
+    // `_declaration_start` (§6.21). A type straight after the modifiers
+    // takes no `_declaration_start`: the token would be valid after `final`
+    // too, and take `final String s = 'a'` from the local. So, as after
+    // `final` and in a type body, a type and a name on the next line are one
+    // declaration (`@Field static Foo` then `bar = 1`), where Groovy ends
+    // the statement at the line break.
+    // Only a script takes the rule: in a block Groovy declares no field.
+    _script_field_declaration: $ => {
+      const head = seq(repeat($.annotation), $._modifiers);
+      const keyword = choice($._def_modifier, $._var_modifier);
+      return choice(
+        weighted(SCRIPT_FIELD_WEIGHT, seq(
+          head,
+          optional(seq(keyword, $._declaration_start)),
+          field('type', $._type),
+          $.variable_declarator,
+          repeat(seq(',', $.variable_declarator)),
+        )),
+        weighted(SCRIPT_FIELD_WEIGHT, seq(
+          head,
+          keyword,
+          $.variable_declarator,
+          repeat(seq(',', $.variable_declarator)),
+        )),
+        // With no type the first name needs a value, so `static f(x) { }`
+        // stays a method without a fork at the name.
+        weighted(SCRIPT_FIELD_WEIGHT, seq(
+          head,
+          alias($._initialized_declarator, $.variable_declarator),
+          repeat(seq(',', $.variable_declarator)),
+        )),
+      );
+    },
 
     // §4 — `def name(params) body`, or a return type in place of
     // `def`, with modifiers and a throws clause. The static precedence
@@ -2572,12 +2664,17 @@ module.exports = grammar({
     // anonymous class body, unsupported); both stay errors.
     //
     // The four member repeats are spelled out, and must stay
-    // identical to the one in `class_body`, so that the generator
-    // folds all five into one aux symbol (`aux_sym_class_body_repeat1`).
-    // A differing copy, or a hidden rule that is not inlined, adds a
-    // symbol and renumbers every id after it — the alias kinds
-    // `named_argument`, `quoted_identifier` and `type_identifier`
-    // included — which a patch release must not do.
+    // identical to each other, so that the generator folds them into one
+    // aux symbol (`aux_sym_enum_body_repeat2`). They differ from the one
+    // in `class_body`, which also takes a method with no body and no
+    // return type (`_bodyless_untyped_method_declaration`): here `@A f()`
+    // after the constants would be a constant too. Until that split
+    // (#132) all five folded into `aux_sym_class_body_repeat1`; it added
+    // a symbol and renumbered every id after it, so the release that
+    // carries it is a minor one. Another differing copy, or a hidden rule
+    // that is not inlined, adds a symbol and renumbers every id after it
+    // — the alias kinds `named_argument`, `quoted_identifier` and
+    // `type_identifier` included — which a patch release must not do.
     enum_declaration: $ => seq(
       repeat($.annotation),
       optional($._type_modifiers),
@@ -2679,6 +2776,7 @@ module.exports = grammar({
       '{',
       repeat(choice(
         ...memberDeclarations($, $.constructor_declaration),
+        alias($._bodyless_untyped_method_declaration, $.method_declaration),
         $._record_type_member,
         $.compact_constructor_declaration,
         $.block,
@@ -3839,6 +3937,16 @@ module.exports = grammar({
       '>',
     ),
 
+    // Apache `nonWildcardTypeArguments`, the type arguments after a member
+    // access's `.`, `?.`, `??.` and `*.`: a `typeList`, where a wildcard
+    // may only be nested (`x.<List<?>>m()`, never `x.<?>m()`).
+    _access_type_arguments: $ => seq(
+      choice(TYPE_ARGUMENTS_LT, alias($._type_arguments_open, '<')),
+      $._type,
+      repeat(seq(',', $._type)),
+      '>',
+    ),
+
     _type_argument: $ => choice(
       $._type,
       $.wildcard,
@@ -3860,15 +3968,23 @@ module.exports = grammar({
     // unique node kind so downstream tooling (`get_op_type()`) can
     // discriminate without tree-shape heuristics.
 
+    // Apache `pathElement` takes explicit type arguments before the name
+    // after `.`, `?.`, `??.` and `*.`, in the place of a direct field
+    // access's `@`: `Collections.<String>emptyList()`. No comparison may
+    // start after the dot, so the `<` has one reading.
     field_access: $ => prec.left(PREC.ACCESS, seq(
       field('object', $._expression),
       '.',
+      optional(field('type_arguments',
+        alias($._access_type_arguments, $.type_arguments))),
       field('field', $._property_name),
     )),
 
     safe_navigation_expression: $ => prec.left(PREC.ACCESS, seq(
       field('object', $._expression),
       '?.',
+      optional(field('type_arguments',
+        alias($._access_type_arguments, $.type_arguments))),
       field('property', $._property_name),
     )),
 
@@ -3878,12 +3994,16 @@ module.exports = grammar({
     safe_chain_dot_expression: $ => prec.left(PREC.ACCESS, seq(
       field('object', $._expression),
       '??.',
+      optional(field('type_arguments',
+        alias($._access_type_arguments, $.type_arguments))),
       field('property', $._property_name),
     )),
 
     spread_dot_expression: $ => prec.left(PREC.ACCESS, seq(
       field('object', $._expression),
       '*.',
+      optional(field('type_arguments',
+        alias($._access_type_arguments, $.type_arguments))),
       field('property', $._property_name),
     )),
 

@@ -7,6 +7,83 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- A script statement whose modifiers hold one other than `final` is a
+  `field_declaration`: `@Field static Integer delay = 333`,
+  `@Field private static final int Z = 4`, `static x = 1`, also with
+  `def` or `var` after the modifiers (`@Field static def x = 1`,
+  `@Field private def String s = "a"`). Apache's
+  `localVariableDeclaration` takes any `modifiers`, and Groovy compiles
+  these when `@Field` makes the local a field; without `@Field` its
+  AstBuilder rejects the modifier, which this grammar does not check.
+  With `final` alone the words stay a `local_variable_declaration`
+  (`final String s = 'a'`, `@Field final Map m = [:]`), and in a block
+  they stay an `ERROR`. Each was an `ERROR` that, at v0.7.0, ran on past
+  the next declarations and methods: in a Hubitat driver, which declares
+  its settings so, one `ERROR` held a dozen `@Field` maps and a method.
+  `node-types.json` adds `field_declaration` to the children of
+  `source_file`. (#132)
+- Explicit type arguments after `.`, `?.`, `??.` and `*.`
+  (`Collections.<String>emptyList()`, `x?.<T>m(1)`, `xs*.<T>m()`), as
+  Apache's `pathElement` takes `nonWildcardTypeArguments`: a
+  `type_arguments` field, with no wildcard of its own (`x.<?>m()` stays
+  an `ERROR`; `x.<List<?>>m()` parses), of `field_access`,
+  `safe_navigation_expression`, `safe_chain_dot_expression` and
+  `spread_dot_expression`, before the name. A parenthesis-free call's
+  receiver takes them too (`Foo.<String>bar 'a'`), which the scanner
+  reads for the statement's start (`SPECIFICATION.md` §6.14), after a
+  closure call (§6.24), in parentheses on the next line (§6.18) and in
+  a lambda parameter's default (§6.17). Each was an `ERROR`, as at
+  v0.7.0. (#132)
+- A method with annotations or modifiers, no return type and no body in
+  a class, interface, trait or record body (`protected abstract
+  search()`, an interface's `@Option flag4()`), as Apache's
+  `methodDeclaration` takes `methodBody?`. The constructor's rule took
+  the name, and the missing body was an `ERROR` that ran on to the next
+  member. A constructor keeps its tree. In an enum body, where a member
+  may follow the constants without `;`, `@A f()` stays an `ERROR`; its
+  member list is a symbol of its own now (`aux_sym_enum_body_repeat2`),
+  which moves the ids of the symbols after it, the alias kinds
+  included. (#132)
+- Type annotations on a supertype after `extends` or `implements`
+  (`class S extends @Marked Object implements @A R`), as Apache's
+  `superClass` and `typeList` take `typeType`. Each `annotation` is a
+  child of `superclass`, `super_interfaces` or `extends_interfaces`
+  before its type. (#132)
+
+### Fixed
+
+- A reparse after typing a modifier, an annotation, `def`, `var` or a
+  type after `def` or `var` (`def static g() { }`,
+  `var @A static y = 2`, `def static final String m() { }`) gave the
+  tree of a parse from scratch only when no statement before it had two
+  readings. After `final String s = 'a'`, which the parser keeps as a
+  typed local and as `final String` and `s = 'a'` past its line, the
+  reparse reused the old `def` as a whole `_def_modifier` (#128), where
+  nothing may follow one, so the version with the typed local died and
+  the line before the edit came back as `final String` and `s = 'a'`,
+  with no `ERROR`. `_def_modifier` and `_var_modifier` are inlined now,
+  as `_modifiers` is, so a reparse reuses their leaves.
+  `incremental_reparse.rs` tries every edit of eight texts with each of
+  these words. (#132)
+
+### Changed
+
+- STATE_COUNT 6808 → 7192 and LARGE_STATE_COUNT 2536 → 2612. Of the 384
+  new states, inlining `_def_modifier` and `_var_modifier` costs 226,
+  type annotations on supertypes 63, explicit type arguments 37 in a
+  value and 21 in a call's receiver, a script's field 19 and a method
+  with no body 18; each is the drop when that part is removed from the
+  final grammar. No conflict entries and no external tokens are added.
+  Over 23,237 real `.groovy` and `.gradle` files, against v0.7.0: 149
+  trees change, none that had neither an `ERROR` nor a `MISSING` node;
+  122 files now parse with neither, none gains one, 25 have fewer
+  `ERROR` bytes, and two Spock snapshot files of compiler error text
+  have more. `ERROR` bytes go from 54,640 to 24,208 and `MISSING` nodes
+  from 426 to 404. Parse time over the files is unchanged (10.62 s and
+  10.62 s, the median of five runs on one core).
+
 ## [0.7.0] - 2026-11-28
 
 ### Added

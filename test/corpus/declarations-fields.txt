@@ -973,3 +973,218 @@ class C {
         name: (identifier)
         parameters: (formal_parameters)
         body: (block)))))
+
+==================
+Script fields after a modifier other than final
+==================
+
+@Field static Integer shortDelay = 333
+@Field private static final int Z = 4
+@Field static Map configParams = [
+    p1 : [ name: "x", default: 25 ],
+]
+static count = 0
+def g() { shortDelay }
+
+---
+
+(source_file
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)
+      value: (map_literal
+        (map_entry
+          key: (identifier)
+          value: (map_literal
+            (map_entry
+              key: (identifier)
+              value: (string_literal
+                (string_fragment)))
+            (map_entry
+              key: (identifier)
+              value: (number_literal)))))))
+  (field_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block
+      (expression_statement
+        (identifier)))))
+
+==================
+Final alone keeps a script local, and modifiers before a method keep the method
+==================
+
+final String s = 'a'
+@Field final Map m = [:]
+final x = 1
+static foo(a) { a }
+static void main(String[] args) { }
+
+---
+
+(source_file
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (map_literal))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (formal_parameter
+        name: (identifier)))
+    body: (block
+      (expression_statement
+        (identifier))))
+  (method_declaration
+    return_type: (type_identifier)
+    name: (identifier)
+    parameters: (formal_parameters
+      (formal_parameter
+        type: (array_type
+          (type_identifier))
+        name: (identifier)))
+    body: (block)))
+
+==================
+Script fields with def or var after their modifiers
+==================
+
+@Field static def x = 1
+@Field private def String s = "a"
+@Field static var v = 2
+static def y = 3
+@Field static def final List<String> names = []
+
+---
+
+(source_file
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)
+      value: (string_literal
+        (string_fragment))))
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (field_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (generic_type
+      base: (type_identifier)
+      arguments: (type_arguments
+        (type_identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (list_literal))))
+
+==================
+A script field's type and name on two lines are one declaration, as after final (known divergence)
+==================
+
+@Field static Foo
+bar = 1
+
+---
+
+(source_file
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))))
+
+==================
+Script fields with several declarators
+==================
+
+@Field static int a = 1, b = 2
+static c = 1, d
+@Field static def e = 1, f
+
+---
+
+(source_file
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (field_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))
+    (variable_declarator
+      name: (identifier)))
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))
+    (variable_declarator
+      name: (identifier))))

@@ -92,6 +92,18 @@ obj??.method 'x'
 list*.method 'x'
 //    ^ function.call
 
+Foo.<String>method 'x'
+//           ^ function.call
+
+obj?.<T>method 'x'
+//      ^ function.call
+
+obj??.<T>method 'x'
+//       ^ function.call
+
+list*.<T>method 'x'
+//       ^ function.call
+
 obj?.prop
 //   ^ property
 
