@@ -2284,3 +2284,65 @@ foo
           start: (identifier)
           end: (identifier))
         (identifier)))))
+
+==================
+Wildcards nested in explicit type arguments after a member access
+==================
+
+x.<List<?>>m()
+x*.<Map<String, ? super T>>m 1
+
+---
+
+(source_file
+  (expression_statement
+    (method_invocation
+      function: (field_access
+        object: (identifier)
+        type_arguments: (type_arguments
+          (generic_type
+            base: (type_identifier)
+            arguments: (type_arguments
+              (wildcard))))
+        field: (identifier))
+      arguments: (argument_list)))
+  (command_chain
+    receiver: (spread_dot_expression
+      object: (identifier)
+      type_arguments: (type_arguments
+        (generic_type
+          base: (type_identifier)
+          arguments: (type_arguments
+            (type_identifier)
+            (wildcard
+              (type_identifier)))))
+      property: (identifier))
+    argument: (number_literal)))
+
+==================
+A wildcard is no explicit type argument after a dot
+:error
+==================
+
+x.<?>m()
+
+---
+
+==================
+A bounded wildcard is no explicit type argument after a dot
+:error
+==================
+
+x.<? extends T>m()
+
+---
+
+==================
+A wildcard is no explicit type argument in a parenthesis-free call's receiver
+:error
+==================
+
+x?.<?>m 1
+
+---
+

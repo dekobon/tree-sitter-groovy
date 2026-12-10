@@ -1643,8 +1643,13 @@
               "type": "FIELD",
               "name": "type_arguments",
               "content": {
-                "type": "SYMBOL",
-                "name": "type_arguments"
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_access_type_arguments"
+                },
+                "named": true,
+                "value": "type_arguments"
               }
             },
             {
@@ -1701,8 +1706,13 @@
               "type": "FIELD",
               "name": "type_arguments",
               "content": {
-                "type": "SYMBOL",
-                "name": "type_arguments"
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_access_type_arguments"
+                },
+                "named": true,
+                "value": "type_arguments"
               }
             },
             {
@@ -1759,8 +1769,13 @@
               "type": "FIELD",
               "name": "type_arguments",
               "content": {
-                "type": "SYMBOL",
-                "name": "type_arguments"
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_access_type_arguments"
+                },
+                "named": true,
+                "value": "type_arguments"
               }
             },
             {
@@ -1817,8 +1832,13 @@
               "type": "FIELD",
               "name": "type_arguments",
               "content": {
-                "type": "SYMBOL",
-                "name": "type_arguments"
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_access_type_arguments"
+                },
+                "named": true,
+                "value": "type_arguments"
               }
             },
             {
@@ -2171,8 +2191,13 @@
               "type": "FIELD",
               "name": "type_arguments",
               "content": {
-                "type": "SYMBOL",
-                "name": "type_arguments"
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_access_type_arguments"
+                },
+                "named": true,
+                "value": "type_arguments"
               }
             },
             {
@@ -2229,8 +2254,13 @@
               "type": "FIELD",
               "name": "type_arguments",
               "content": {
-                "type": "SYMBOL",
-                "name": "type_arguments"
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_access_type_arguments"
+                },
+                "named": true,
+                "value": "type_arguments"
               }
             },
             {
@@ -2287,8 +2317,13 @@
               "type": "FIELD",
               "name": "type_arguments",
               "content": {
-                "type": "SYMBOL",
-                "name": "type_arguments"
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_access_type_arguments"
+                },
+                "named": true,
+                "value": "type_arguments"
               }
             },
             {
@@ -2345,8 +2380,13 @@
               "type": "FIELD",
               "name": "type_arguments",
               "content": {
-                "type": "SYMBOL",
-                "name": "type_arguments"
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_access_type_arguments"
+                },
+                "named": true,
+                "value": "type_arguments"
               }
             },
             {
@@ -12542,6 +12582,60 @@
         }
       ]
     },
+    "_access_type_arguments": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "IMMEDIATE_TOKEN",
+              "content": {
+                "type": "PREC",
+                "value": -1,
+                "content": {
+                  "type": "STRING",
+                  "value": "<"
+                }
+              }
+            },
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_type_arguments_open"
+              },
+              "named": false,
+              "value": "<"
+            }
+          ]
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_type"
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "STRING",
+                "value": ","
+              },
+              {
+                "type": "SYMBOL",
+                "name": "_type"
+              }
+            ]
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ">"
+        }
+      ]
+    },
     "_type_argument": {
       "type": "CHOICE",
       "members": [
@@ -12619,8 +12713,13 @@
                 "type": "FIELD",
                 "name": "type_arguments",
                 "content": {
-                  "type": "SYMBOL",
-                  "name": "type_arguments"
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_access_type_arguments"
+                  },
+                  "named": true,
+                  "value": "type_arguments"
                 }
               },
               {
@@ -12664,8 +12763,13 @@
                 "type": "FIELD",
                 "name": "type_arguments",
                 "content": {
-                  "type": "SYMBOL",
-                  "name": "type_arguments"
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_access_type_arguments"
+                  },
+                  "named": true,
+                  "value": "type_arguments"
                 }
               },
               {
@@ -12709,8 +12813,13 @@
                 "type": "FIELD",
                 "name": "type_arguments",
                 "content": {
-                  "type": "SYMBOL",
-                  "name": "type_arguments"
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_access_type_arguments"
+                  },
+                  "named": true,
+                  "value": "type_arguments"
                 }
               },
               {
@@ -12754,8 +12863,13 @@
                 "type": "FIELD",
                 "name": "type_arguments",
                 "content": {
-                  "type": "SYMBOL",
-                  "name": "type_arguments"
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_access_type_arguments"
+                  },
+                  "named": true,
+                  "value": "type_arguments"
                 }
               },
               {

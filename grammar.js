@@ -812,7 +812,8 @@ function commandPathRules(path, first) {
     rules[`${path}_${kind}`] = $ => seq(
       choice(first($), field('object', $[path])),
       operator,
-      ...(typeArguments ? [optional(field('type_arguments', $.type_arguments))] : []),
+      ...(typeArguments ? [optional(field('type_arguments',
+        alias($._access_type_arguments, $.type_arguments)))] : []),
       field(nameField, reserved('property', $.identifier)),
     );
   }
@@ -3914,6 +3915,16 @@ module.exports = grammar({
       '>',
     ),
 
+    // Apache `nonWildcardTypeArguments`, the type arguments after a member
+    // access's `.`, `?.`, `??.` and `*.`: a `typeList`, where a wildcard
+    // may only be nested (`x.<List<?>>m()`, never `x.<?>m()`).
+    _access_type_arguments: $ => seq(
+      choice(TYPE_ARGUMENTS_LT, alias($._type_arguments_open, '<')),
+      $._type,
+      repeat(seq(',', $._type)),
+      '>',
+    ),
+
     _type_argument: $ => choice(
       $._type,
       $.wildcard,
@@ -3942,14 +3953,16 @@ module.exports = grammar({
     field_access: $ => prec.left(PREC.ACCESS, seq(
       field('object', $._expression),
       '.',
-      optional(field('type_arguments', $.type_arguments)),
+      optional(field('type_arguments',
+        alias($._access_type_arguments, $.type_arguments))),
       field('field', $._property_name),
     )),
 
     safe_navigation_expression: $ => prec.left(PREC.ACCESS, seq(
       field('object', $._expression),
       '?.',
-      optional(field('type_arguments', $.type_arguments)),
+      optional(field('type_arguments',
+        alias($._access_type_arguments, $.type_arguments))),
       field('property', $._property_name),
     )),
 
@@ -3959,14 +3972,16 @@ module.exports = grammar({
     safe_chain_dot_expression: $ => prec.left(PREC.ACCESS, seq(
       field('object', $._expression),
       '??.',
-      optional(field('type_arguments', $.type_arguments)),
+      optional(field('type_arguments',
+        alias($._access_type_arguments, $.type_arguments))),
       field('property', $._property_name),
     )),
 
     spread_dot_expression: $ => prec.left(PREC.ACCESS, seq(
       field('object', $._expression),
       '*.',
-      optional(field('type_arguments', $.type_arguments)),
+      optional(field('type_arguments',
+        alias($._access_type_arguments, $.type_arguments))),
       field('property', $._property_name),
     )),
 
