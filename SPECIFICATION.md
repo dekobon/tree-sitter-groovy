@@ -4180,33 +4180,41 @@ on reparse, where a parse from scratch reads `foo(c, d) == [3, 4]`.
 
 One limitation remains. The runtime reuses a node, and checks whether a
 reused node must be broken down, only while a single stack version
-exists, and a typed declaration after `final` keeps two alive to its
-end, so the statement after it is reused at the fork although it no
-longer ends there. In `final String s = "a"` then `println x` then
-`(a)`, inserting `,` before the `)` makes the parentheses `x`'s
-arguments, and the reparse reads the first line as `final String` and
-`s = "a"`, where a parse from scratch reads a
-`local_variable_declaration`; `bindings/rust/tests/incremental_reparse.rs`
-pins it. The class is wider than that one example: the reused statement
-may be any call with one name argument (`foo bar` then `(a, b)` does
-the same), the edit may make the parentheses `(a, b)`, and the
-declaration may have annotations or an array type
-(`@A final String s = "a"`, `final String[] s = []`). Of the shapes
-tried, a primitive, generic or dotted type (`final int i = 0`,
-`final List<String> s = []`, `final a.B s = 1`), a reused statement
-with two name arguments or a dotted receiver (`foo bar baz`,
-`x.y z`) and one that is a name alone do not reproduce it. Without `final`
-the scanner opens the declaration with DECLARATION_START (§6.21), which
-then does not fork, and `String s = "a"` in the same place reparses as
-a parse from scratch reads it. The counts below are from before that.
-Over 240,000 random sequences of four edits of inputs with such lines, 22 end in a
-reparse that differs from the parse from scratch under the grammar
-before, 1,697 without the rule above and 135 with it, each of which a
-single edit reproduces. Of 1,200 sequences that type such a line one
-character at a time, 27 differ, all typing `(a, b)` two lines after
-`String s = "a"`: for the four keystrokes from the `,` to the `)`, after
-which the trees agree again. The grammar before had 18, 12 of them to
-the end.
+exists, so a statement that forks in two readings to its end lets the
+statement after it be reused at the fork although it no longer ends
+there. A typed declaration after `final` did that: in
+`final String s = "a"` then `println x` then `(a)`, inserting `,` before
+the `)` made the parentheses `x`'s arguments, and the reparse read the
+first line as `final String` and `s = "a"`, where a parse from scratch
+reads a `local_variable_declaration`; `{ }` or `<T>` typed at the start
+of the line after the next did the same. Since #133 the scanner opens
+the declaration with DECLARATION_START after `final` as it does without
+it (§6.21), the two readings no longer fork, and those edits reparse as
+a parse from scratch reads them, with annotations before `final`, an
+array, generic or dotted type, a list of names, a parenthesis-free call
+as the value or a comment after it, in a script, a method's body and a
+closure's. Over 4,096,000 random sequences of two edits of 32 inputs
+with such lines, 5,870 reparses differ from the parse from scratch on
+the grammar before and 1,638 on this one, and 2 of those 1,638 do not
+also differ before; both are inputs with an `ERROR` (an unterminated
+Groovydoc comment in an initializer, `d->m()` before a method's body)
+whose recovery differs, and the build without the weights of §6.21
+gives the same 2. Of 139,035 single edits of the same inputs, 215
+differ before and 9 now, all 9 also before.
+
+The forks that remain, which the same edits (`{ }` or `<T>` at the
+start of the line after the next) show on the grammar before and on
+this one: `final` before `def` or `var` (`final def x = 1`,
+`final def String s = 'a'`, `final var x = 1`) and before an annotation
+(`final @A String s = 'a'`, `final @Foo String s = 'a'` then
+`final @A (a, b) = 1`), where `final` is also the modifier of a script's
+field or method (§6.26) and the readings split at the word after it; a
+type body's member after modifiers whose word ends its line
+(`static count` then `A() { }`, §6.21); `(a) { }` and `x = (a.b) { }`,
+the cast of a closure or a call of the parentheses with it; and
+`final String s new Foo()`, where the scanner turns DECLARATION_START
+down. `bindings/rust/tests/incremental_reparse.rs` pins the ones it
+excludes from its sweeps.
 
 The same limit shows in a type body, where `final String z` before
 `static class C { }` on the next line is also `final String` and a
@@ -4230,7 +4238,8 @@ reading of `(a) { }`, where a parse from scratch keeps the cast, both
 with no `ERROR` (`x++ / 2` in the closure does the same; at v0.6.0
 neither text parses without an `ERROR`). The class is a fork that a later line decides, such as
 `(x) { }`, a `return`, `throw` or `assert` before it (§6.2), or a typed
-declaration after `final`, followed by a statement that is reused whole
+declaration after `final` and `def`, `var` or an annotation, followed by
+a statement that is reused whole
 while both readings are alive; `bindings/rust/tests/incremental_reparse.rs`
 pins this one with the others.
 
@@ -4586,8 +4595,8 @@ statement's receiver, and from the same reading of its first name.
 
 ```text
 Emit DECLARATION_START, empty, before the type of a statement, where the
-token is valid (where a statement starts, after its annotations, and as
-a `for` init), when, after whitespace, line breaks and line escapes, a
+token is valid (where a statement starts, after its annotations, after
+`final` and the annotations around it, and as a `for` init), when, after whitespace, line breaks and line escapes, a
 type follows by Apache's rule on the spelling, and then a declared name:
   - the type is a name that starts with an upper-case letter (as §6.14
     tells upper case) or is a primitive type name, then on its line a
@@ -4613,9 +4622,17 @@ type follows by Apache's rule on the spelling, and then a declared name:
     name as above, for the whole list; or, after any name of the list, on
     its line or the next, the `=` of an initializer (not `==`), unless
     closure parameters may start here (CLOSURE_PARAMETERS_START valid,
-    also after a parameter's annotations) and what follows it to `->`
-    reads as closure parameters (`parameters_follow`, §6.14:
-    `{ String a = 1 -> }`, `{ @A String a = 1 -> }`).
+    also after a parameter's annotations or `final`) and what follows it
+    to `->` reads as closure parameters (`parameters_follow`, §6.14:
+    `{ String a = 1 -> }`, `{ @A String a = 1 -> }`,
+    `{ final String a = 1 -> }`).
+  - After `final` where closure parameters may start, no line break ends
+    that read of the parameters (`{ final String a = b in` then
+    `xs -> a }`), and a line break after a name that would end the
+    declaration does not where such a read past it reaches `->`
+    (`{ final String a, b` then `c -> a }`).
+  - After `final` outside a `for` init the name is not `in`, and a line
+    that starts with the word `in` goes on with the statement (below).
   - In a `for` init, where Groovy's lexer drops line breaks, the trivia
     after a name include line breaks, and only `;` and `=` end the scan
     with a declaration: `,` goes on with the list, and anything else is
@@ -4640,7 +4657,10 @@ variable is no parameter's name (`String s` then `(Foo new Bar())` is
 the declaration and the call `Foo(new Bar())`). A line that starts with
 `in` or
 `as` starts the next statement, as in Groovy (`InputStream in` then
-`in.close()`).
+`in.close()`), except `in` after `final`, which may go on with the
+header of a for-in loop (`for (final String s` then `in list)`): the
+state after `for (final` is the state after `final` at a statement's
+start, so the scanner cannot tell the header from a statement there.
 The type arguments, the names of the list and the value after an `=` are
 read for at most DECLARATION_LOOKAHEAD_ITEMS (256) items: past them there
 is no declaration, and a value read to the end of the budget is no
@@ -4668,7 +4688,8 @@ take declarators without an initializer after their first
 (`String a = 1, b`). Nothing else competes for the token, so the form has
 no weight. As the token opens the typed form with an initializer as well,
 the declaration and the two statements no longer fork at its type; the
-fork is left after `final` and other modifiers. `return`, `break` and
+fork is left after `final` and other modifiers (after `final` alone see
+below). `return`, `break` and
 `continue` take the token before their operand or label on their line, as
 they take COMMAND_STATEMENT_START, so `return String s` is the return of
 `String` followed by `s`, as before; `return` then `String s` on the next
@@ -4941,6 +4962,67 @@ declarations without an initializer in method bodies takes 81% fewer (it
 had an `ERROR` in every method), one of typed declarations with an
 initializer 31% fewer, as they no longer fork at the type, statements
 with a dotted name 1.2% more, and calls and names 0.6% and 0.8% more.
+
+The token is valid after `final` alone too, with annotations before or
+after it (#133): `final String s = 'a'`, `@A final List<String> xs = []`,
+`final int[] a = []` and `final String name` open with it where the scan
+emits it, in a script, a block and a closure, and the readings as the
+typed local and as the modifier-only `final String` followed by
+`s = 'a'` no longer fork to the end of the line, which let a reparse
+reuse the statement after the declaration at the fork (§6.18). Two forms
+after `final` take the token and weigh what the token-less forms do (two
+steps for a blank final with one name, one for the rest), as a
+declaration's weight also ranks the braces around it: with no weight,
+`final def trait T` then `{ final String x }` became a trait with a field,
+where the weights of the block's local had kept the local `trait T` and
+a block. Where the scan turns the token down, the token-less forms take
+the declaration as before (`final String s new Foo()`, `final x` then
+`y = 2`, `for (final String s` then `in list)`). `closure_parameter` takes
+CLOSURE_PARAMETERS_START after `final` and its annotations as after
+annotations alone, in its alternative that never matches, so that the
+look-ahead reads `{ final String a = 1 -> a }` as a parameter. As the
+parser kept the closure's reading of `{ final` across lines while no
+token decided it, that read goes on past line breaks there: with
+`{ final boolean x = a in`, `as` or `instanceof` and `xs -> x }` on the
+next line, the parameter with its default is read as before, where a
+read that stopped at the line break emitted the token and gave a
+declaration and an `ERROR`.
+
+Trees that change for input that parsed without an `ERROR`, all where a
+line break follows the declaration after `final` and Groovy ends the
+statement there, as it does without `final`: the next line was read as
+going on with the declaration and is now a statement of its own, or an
+`ERROR` where no statement opens with it. `final String name` then
+`foo() { }` was `final String` and the method `name foo() { }`, and is
+the blank final and the call `foo` with a closure (**breaking**);
+`final String var` then `x = 1` was `final String` and `var x = 1`;
+`final T sealed` then `class C { }` a sealed class;
+`@A final List<T> as` then `(a) { }` a method `as`, now the local and a
+cast of a closure. A next line that opens with `()` or `++` with no
+operand after it was the name's call or update (`final String` and
+`s()`), opens no Groovy statement, and now has a parse error (a
+`MISSING` name). After annotations after `final` that line makes a
+method without a body instead (`final @A String s` then `()` was
+`final @A String` and the call `s()`), as the reading of the words as a
+member's modifiers (`_modifiers`, §6.26), which no token decides,
+outweighs the local there. A next line that opens
+with `in` reads as before (`final String var` then `in()`,
+`final T x` then `in[0] = 1`). Of 2,060 inputs of the corpus and the
+review sets 2 change, both `final String name` then `foo() { }`; of
+320,620 template inputs that pair a declaration after `final` with a
+next line, 604 that parsed without an `ERROR` change, 212 of them to a
+tree with a parse error; of 302,292 that split a `for (final` header or a closure's
+parameters after `final` across lines, none; of 13,965 inputs from
+earlier reviews, 518, 29 of them to a parse error.
+
+Measured against the grammar before: STATE_COUNT 7,291 to 7,361,
+LARGE_STATE_COUNT 2,640 to 2,657, no external token and no conflict
+added; the marker after `final` in `closure_parameter` costs 38 states
+and the two weighted forms 32. A script of 4,096 lines of
+`final String s = 'a'` parses in 4.3 ms, 11.7 ms before, as the lines no
+longer fork; 4,096 closures of `{ final String a = 1 -> a }` in 11.5 ms,
+11.2 before; 4,096 nested unclosed `{ final String a =` in 28.7 ms, 26.2
+before; each grows linearly.
 
 ### 6.22 STATEMENT_BLOCK_END — implementation contract
 

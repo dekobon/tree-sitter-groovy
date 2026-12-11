@@ -70,9 +70,10 @@ use tree_sitter::{InputEdit, Node, Parser, Point, Tree};
 /// after a statement that forks (`(a) { }`), whose start token depends on
 /// what follows the name on its line and the next, so an edit there must lex
 /// the type again. The
-/// one after it holds a typed declaration with an initializer, which the
-/// token opens too, and a `(` two lines below it, which opens a statement or
-/// a call's arguments (§6.18). The two after it hold blocks that open
+/// two after it hold a typed declaration with an initializer, without and
+/// with `final`, which the token opens too, and a `(` two lines below it,
+/// which opens a statement or a call's arguments (§6.18). The two after
+/// them hold blocks that open
 /// statements, with a call, a comment and an operator after their `}`, on its
 /// line and the next, in a file, a method, a label and a case (§6.22). The
 /// one after it holds typed declarations after `def`, a local, one with a
@@ -118,6 +119,7 @@ const TEXTS: &[&str] = &[
     "@Field List<String> xs\nInputStream in\nopen()\n",
     "(a) { }\nreturn\nString s\nx = (a)\nString t\n.u()\n",
     "String s = \"a\"\nprintln x\n(a)\n",
+    "final String s = \"a\"\nprintln x\n(a)\n",
     "{ a }.x()\n{ b } /* c */ + 1;\nlbl: { c }\n(1)\n",
     "def m() {\n  { a }\n  { b }\n  .c()\n}\nswitch (v) { case 1: { d } }\n",
     "def String s\ndef\nint a, b = 1\nclass C { def Foo f }\n",
@@ -205,17 +207,36 @@ fn reparse(
 /// `REMOVED_LENGTHS` bytes and inserts one of `insertions`, and requires
 /// each reparse to equal the parse of the edited text from scratch.
 fn assert_every_edit_reparses(texts: &[&str], insertions: &[&str]) {
+    assert_every_edit_reparses_except(texts, insertions, &[]);
+}
+
+/// An edit, as `(text, start, old_end, insertion)`, whose reparse a test
+/// pins as differing from the parse from scratch.
+type KnownDivergence = (&'static str, usize, usize, &'static str);
+
+/// `assert_every_edit_reparses`, but skipping the edits in `known`, each of
+/// which the sweep must come to.
+fn assert_every_edit_reparses_except(
+    texts: &[&str],
+    insertions: &[&str],
+    known: &[KnownDivergence],
+) {
     let mut parser = parser();
     let mut cases = 0_usize;
-    for text in texts {
+    let mut skipped = 0_usize;
+    for &text in texts {
         for start in 0..=text.len() {
             for &removed in REMOVED_LENGTHS {
                 let old_end = start + removed;
                 if old_end > text.len() {
                     continue;
                 }
-                for insertion in insertions {
+                for &insertion in insertions {
                     if removed == 0 && insertion.is_empty() {
+                        continue;
+                    }
+                    if known.contains(&(text, start, old_end, insertion)) {
+                        skipped += 1;
                         continue;
                     }
                     let (_, incremental, fresh) =
@@ -231,6 +252,11 @@ fn assert_every_edit_reparses(texts: &[&str], insertions: &[&str]) {
         }
     }
     assert!(cases > 0, "no edit was tried");
+    assert_eq!(
+        skipped,
+        known.len(),
+        "a known divergence is not in the sweep"
+    );
 }
 
 #[test]
@@ -271,14 +297,26 @@ fn reparse_after_annotation_among_modifier_edits_matches_parse_from_scratch() {
             "enum F { A, private @Foo F() { } }\n",
             "class D {\n  private @Lazy (int x, String y) = load()\n  private static (e, f)\n  private @Foo(a = 1) int z\n}\n",
         ],
-        &["", " ", "\n", "@A ", "final ", "public ", "(", "{", ";", "x"],
+        &[
+            "", " ", "\n", "@A ", "final ", "public ", "(", "{", ";", "x", "{ }", "<T>", "<",
+        ],
     );
-    // No `{`: one after a multi-assignment's value reparses to another
-    // tree than a parse from scratch on `main` too
-    // (`final (a, b) = 1` then `{`).
-    assert_every_edit_reparses(
-        &["final @Foo String s = 'a'\nfinal @A (a, b) = 1\n"],
-        &["", " ", "\n", "@A ", "final ", "public ", "(", ";", "x"],
+    // `{`, `{ }`, `<T>` or `<` typed after the multi-assignment's value
+    // reparses to another tree than a parse from scratch, on the grammar
+    // before #133 too: `final @Foo String s` forks at `final`, which is also
+    // a script field's modifier (§6.18).
+    // `a_brace_typed_after_a_final_annotated_multi_assignment_is_a_block_on_reparse`
+    // pins the four edits.
+    assert_every_edit_reparses_except(
+        &[
+            "final @Foo String s = 'a'\nfinal @A (a, b) = 1\n",
+            "final @Foo String s = 'a'\n",
+            "final @A (a, b) = 1\n",
+        ],
+        &[
+            "", " ", "\n", "@A ", "final ", "public ", "(", ";", "x", "{ }", "{", "<T>", "<",
+        ],
+        FINAL_ANNOTATED_DIVERGENCES,
     );
     // `final` typed before annotations and modifiers where a statement
     // starts. The local that `final @A` may open took `public` for its name,
@@ -290,14 +328,31 @@ fn reparse_after_annotation_among_modifier_edits_matches_parse_from_scratch() {
     // and is not fixed.
     assert_every_edit_reparses(
         &["class I { }\n@A public @B def f() { }\nclass J { }\n"],
-        &["", " ", "\n", "@A ", "final ", "public ", "(", "x"],
+        &[
+            "", " ", "\n", "@A ", "final ", "public ", "(", "x", "{ }", "{", "<T>", "<",
+        ],
     );
     // A for-in variable's annotations and a classic for's local share
     // their tokens up to `in` or `:`, and after `final @A` the `(` of a
     // classic for's multi-assignment names is valid too.
     assert_every_edit_reparses(
         &["for (final @A x in xs) { a() }\nfor (@A int i = 0; i < n; i++) { }\n"],
-        &["", " ", "\n", "@A ", "@A(k = 1) ", "final ", "(", ";", ":", "x"],
+        &[
+            "",
+            " ",
+            "\n",
+            "@A ",
+            "@A(k = 1) ",
+            "final ",
+            "(",
+            ";",
+            ":",
+            "x",
+            "{ }",
+            "{",
+            "<T>",
+            "<",
+        ],
     );
     // `def` and `var` are modifiers: annotations and modifiers follow them
     // in a script, a type body, parameters and a for-in variable, and after
@@ -310,7 +365,25 @@ fn reparse_after_annotation_among_modifier_edits_matches_parse_from_scratch() {
             "def f(def @A x) { }\nxs.each { def @A y -> y }\ndef @A (a, b) = l\n",
             "var @A x = 1\nfor (var @A y in xs) { }\nclass C { private var @A static w = 1 }\n",
         ],
-        &["", " ", "\n", "@A ", "@A(k = 1) ", "final ", "static ", "def ", "(", "x", ";", "{", "@", ","],
+        &[
+            "",
+            " ",
+            "\n",
+            "@A ",
+            "@A(k = 1) ",
+            "final ",
+            "static ",
+            "def ",
+            "(",
+            "x",
+            ";",
+            "{",
+            "@",
+            ",",
+            "{ }",
+            "<T>",
+            "<",
+        ],
     );
     // After `def` and its modifiers a return type or type parameters open a
     // method, past a line break too, and a nested type may follow; a `var`
@@ -325,7 +398,83 @@ fn reparse_after_annotation_among_modifier_edits_matches_parse_from_scratch() {
             "var\n@A x = 1\nvar\n@A class D { }\nvar @A (a, b) = l\ndef @A var y = 2\n",
             "f = (def @A x) -> x\ntry (def final r = open()) { } catch (def final e) { }\ndef foo bar\n",
         ],
-        &["", " ", "\n", "@A ", "static ", "def ", "String ", "<T> ", "(", "x", "{", "@", ","],
+        &[
+            "", " ", "\n", "@A ", "static ", "def ", "String ", "<T> ", "(", "x", "{", "@", ",",
+            "{ }", "<T>", "<",
+        ],
+    );
+}
+
+/// Edits of `reparse_after_annotation_among_modifier_edits_matches_parse_from_scratch`
+/// that
+/// `a_brace_typed_after_a_final_annotated_multi_assignment_is_a_block_on_reparse`
+/// pins.
+const FINAL_ANNOTATED_DIVERGENCES: &[KnownDivergence] = &[
+    (
+        "final @Foo String s = 'a'\nfinal @A (a, b) = 1\n",
+        46,
+        46,
+        "{ }",
+    ),
+    (
+        "final @Foo String s = 'a'\nfinal @A (a, b) = 1\n",
+        46,
+        46,
+        "{",
+    ),
+    (
+        "final @Foo String s = 'a'\nfinal @A (a, b) = 1\n",
+        46,
+        46,
+        "<T>",
+    ),
+    (
+        "final @Foo String s = 'a'\nfinal @A (a, b) = 1\n",
+        46,
+        46,
+        "<",
+    ),
+];
+
+/// A known limitation (`SPECIFICATION.md` §6.18): the runtime reuses a node
+/// only while one stack version exists. `final @Foo String s = 'a'` keeps
+/// two alive past its line, the local and a script field whose modifiers
+/// are `final @Foo`, as `final` is one of a field's modifiers too; the
+/// scanner opens the local's type after `final` (§6.21, #133), but the
+/// field's reading forks at `final`, before it. `{ }` typed after the
+/// multi-assignment on the next line reuses it whole at the fork, so the
+/// reparse keeps its value and reads a block, where a parse from scratch
+/// reads the closure of a call on the `1`. `{`, `<T>` and `<` there differ
+/// the same way (`FINAL_ANNOTATED_DIVERGENCES`). It is the same on the
+/// grammar before #133. This test pins both trees for `{ }`. If it fails,
+/// the two parses may agree again: remove the limitation from §6.18 and the
+/// edits from `FINAL_ANNOTATED_DIVERGENCES`.
+#[test]
+fn a_brace_typed_after_a_final_annotated_multi_assignment_is_a_block_on_reparse() {
+    const FRESH: &str = "(source_file (local_variable_declaration (annotation name: \
+        (qualified_name (identifier))) type: (type_identifier) name: (identifier) value: \
+        (string_literal)) (multi_assignment_declaration (annotation name: (qualified_name \
+        (identifier))) (variable_declarator name: (identifier)) (variable_declarator name: \
+        (identifier)) value: (method_invocation function: (number_literal) closure: \
+        (closure))))";
+    const REPARSED: &str = "(source_file (local_variable_declaration (annotation name: \
+        (qualified_name (identifier))) type: (type_identifier) name: (identifier) value: \
+        (string_literal)) (multi_assignment_declaration (annotation name: (qualified_name \
+        (identifier))) (variable_declarator name: (identifier)) (variable_declarator name: \
+        (identifier)) value: (number_literal)) (block))";
+
+    let (text, start, old_end, insertion) = FINAL_ANNOTATED_DIVERGENCES[0];
+    let mut parser = parser();
+    let (edited, incremental, fresh) = reparse(&mut parser, text, start, old_end, insertion);
+    assert_eq!(
+        edited,
+        "final @Foo String s = 'a'\nfinal @A (a, b) = 1\n{ }"
+    );
+    assert_eq!(fresh.root_node().to_sexp(), FRESH);
+    assert_eq!(
+        incremental.root_node().to_sexp(),
+        REPARSED,
+        "the reparse changed; if it matches the parse from scratch, the limitation is gone",
     );
 }
 
@@ -1393,38 +1542,97 @@ fn a_slash_after_a_return_value_after_a_fork_opens_a_string_on_reparse() {
     );
 }
 
-/// A known limitation (`SPECIFICATION.md` §6.18): the runtime reuses a
-/// node only while one stack version exists. A typed declaration after
-/// `final` keeps two alive to its end, so the statement after it is reused
-/// at the fork although the `(` on the line after it now makes the
-/// parentheses its arguments. The reparse is free of errors but reads the
-/// first line as `final String` and `s = "a"`. Without `final` the scanner
-/// opens the declaration (§6.21), which then does not fork, and `TEXTS`
-/// holds that text. This test pins the difference. If it fails, the two
-/// parses agree again: remove the limitation from §6.18 and move the text
-/// to `TEXTS`.
+/// Typed declarations after `final` with annotations or an array type, and
+/// with a statement that calls a name with one name argument between them
+/// and a `(` that opens the line after it (§6.18). Before the scanner opened
+/// a typed declaration after `final` too (§6.21, #133), the declaration kept
+/// two stack versions to its end, and an edit that made the parentheses the
+/// arguments of the statement before them (`(a, b)`) reused that statement
+/// at the fork: the reparse read the first line as `final String` and
+/// `s = "a"`. The next five texts hold the header of a for-in loop after
+/// `final` over two lines and a statement's `final` declaration before a
+/// line that opens with `in`, where the scanner leaves the declaration to
+/// the grammar (§6.21). The last four hold closures whose first parameter
+/// follows `final` and whose parameters go on past a line break, where the
+/// scanner reads on to the `->` (§6.21).
 #[test]
-fn a_comma_after_a_final_typed_declaration_reuses_the_split_statement() {
-    const TEXT: &str = "final String s = \"a\"\nprintln x\n(a)\n";
-    /// The offset before the `)`, where `,` is inserted.
-    const INSERT_AT: usize = 33;
-
-    let mut parser = parser();
-    let (edited, incremental, fresh) = reparse(&mut parser, TEXT, INSERT_AT, INSERT_AT, ",");
-    assert_eq!(edited, "final String s = \"a\"\nprintln x\n(a,)\n");
-    assert!(!incremental.root_node().has_error());
-    assert!(!fresh.root_node().has_error());
-
-    // The typed declaration has a `type`; the modifier-only `final String`
-    // the reparse reads has none.
-    let typed = "(local_variable_declaration type:";
-    let fresh = fresh.root_node().to_sexp();
-    let incremental = incremental.root_node().to_sexp();
-    assert!(fresh.contains(typed), "{fresh}");
-    assert!(
-        !incremental.contains(typed),
-        "the reparse now matches the parse from scratch: {incremental}",
+fn reparse_after_final_typed_declaration_edits_matches_parse_from_scratch() {
+    let mut insertions = INSERTIONS.to_vec();
+    insertions.extend([", b", ", b) = l", "{ }", "{", "<T>", "<"]);
+    assert_every_edit_reparses(
+        &[
+            "final String s = \"a\"\nprintln x\n(a)\n",
+            "@A final String s = \"a\"\nprintln x\n(a)\n",
+            "final String[] s = []\nprintln x\n(a)\n",
+            "final String s = \"a\"\nfoo bar\n(a)\n",
+            "@A final String s = \"a\"\nfoo bar\n(a)\n",
+            "for (final T x\nin[1]) { }\nfor (final X in\nxs) { }\n",
+            "for (final List<T> x\nin +list) { }\nfor (final T x\n: xs) { }\n",
+            "for (final @A T x\nin ++xs) { }\nfor (final T y\nin --ys) { }\n",
+            "final T z\nin++\nfinal String var\nin()\n",
+            "final T x\nin[0] = 1\nfinal T y\nin.close()\n",
+            "g = { final boolean x = a in\n  xs -> x }\n",
+            "h = { final T x = a as\n  T, y -> x }\n",
+            "c = { final String s = foo\n  (a, b) -> s }\n",
+            "c = { final String s, b\n  c -> s }\n",
+        ],
+        &insertions,
     );
+}
+
+/// #133: after `final String s = 'a'`, `{ }` typed on the line after
+/// `var x = 1`, `def y = 2` or `var @A y = 2`, which makes it the closure
+/// of a call on the value, and `<T>` typed before a `var z` on the next
+/// line, which makes the line go on with the value. The parser kept both
+/// readings of the `final` line (a typed local, or `final String` and
+/// `s = 'a'`) as stack versions past its end, so a reparse reused the
+/// statement after it at the fork and kept it whole (§6.18). The scanner
+/// now opens a typed declaration after `final` (§6.21), which does not
+/// fork. The fourth sequence from the end types `{ }` one character at a
+/// time; the last three have the declaration after annotations, in a
+/// method's body and in a closure's.
+const FINAL_DECLARATION_EDIT_SEQUENCES: &[(&str, &[Edit])] = &[
+    ("final String s = 'a'\nvar x = 1\n", &[(31, 0, "{ }")]),
+    ("final String s = 'a'\ndef y = 2\n", &[(31, 0, "{ }")]),
+    ("final String s = 'a'\nvar @A y = 2\n", &[(34, 0, "{ }")]),
+    (
+        "final String s = 'a'\nvar x = 1\nvar z = 2\n",
+        &[(31, 0, "<T>")],
+    ),
+    (
+        "final String s = 'a'\nvar x = 1\nvar z = 2\n",
+        &[(31, 0, " <T>")],
+    ),
+    (
+        "final String s = 'a'\nvar x = 1\n var z = 2\n",
+        &[(31, 0, "<T>")],
+    ),
+    (
+        "final String s = 'a'\nvar x = 1\n",
+        &[(31, 0, "{"), (32, 0, " "), (33, 0, "}")],
+    ),
+    ("@A final String s = 'a'\nvar y = 1\n", &[(34, 0, "{ }")]),
+    (
+        "def f() {\nfinal String s = 'a'\nvar x = 1\n}\n",
+        &[(41, 0, "{ }")],
+    ),
+    (
+        "c = {\nfinal int[] a = []\nvar x = 1\n}\n",
+        &[(35, 0, "{ }")],
+    ),
+];
+
+#[test]
+fn reparse_after_final_declaration_edit_sequences_matches_parse_from_scratch() {
+    let mut parser = parser();
+    for &(text, edits) in FINAL_DECLARATION_EDIT_SEQUENCES {
+        let (edited, incremental, fresh) = reparse_sequence(&mut parser, text, edits);
+        assert_eq!(
+            dumped(&incremental),
+            dumped(&fresh),
+            "after the edits of {text:?}: {edited:?}",
+        );
+    }
 }
 
 /// A known limitation (`SPECIFICATION.md` §6.18): the runtime reuses a node,
@@ -1693,12 +1901,19 @@ fn reparse_after_annotated_untyped_declaration_edits_matches_parse_from_scratch(
 /// other than `final` makes, beside the local that `final` alone keeps,
 /// and the modifiers, annotations and types after `def` and `var` (#128).
 /// Each text has a `final String s = 'a'` first, whose readings (a typed
-/// local, or `final String` and `s = 'a'`) the parser keeps as stack
+/// local, or `final String` and `s = 'a'`) the parser kept as stack
 /// versions past its line. While `_def_modifier` and `_var_modifier` were
 /// nodes, a reparse reused the old `def` as a whole `_def_modifier` before
 /// a modifier typed after it (`def static g() { }`), where nothing may
 /// follow it, so the version that held the typed local died and the line
-/// before the edit came back as `final String` and `s = 'a'`.
+/// before the edit came back as `final String` and `s = 'a'`. Since #133
+/// the scanner opens a typed local after `final` (§6.21), which no longer
+/// forks; the texts after the first eight hold the other places `final`
+/// comes before a type (a closure parameter with a default, a classic for's
+/// local, a lowercase type, a blank final before a call with a closure on
+/// the next line, after an annotation, in a method's body and in a
+/// closure's), and `{ }` and `<` make the line after a declaration go on
+/// with it.
 #[test]
 fn reparse_after_def_and_var_modifier_edits_matches_parse_from_scratch() {
     assert_every_edit_reparses(
@@ -1711,8 +1926,18 @@ fn reparse_after_def_and_var_modifier_edits_matches_parse_from_scratch() {
             "final String s = 'a'\ndef static String m() { }\ndef <T> T first(xs) { }\n",
             "class C {\n  final String s = 'a'\n  def g() { }\n  var h = 1\n}\n",
             "def f(final String s, def x) { }\nxs.each { final String t, def u -> }\n",
+            "{ final String a = 1 -> a }\n",
+            "for (final int i = 0; i < n; i++) { }\n",
+            "final foo bar = 1\n",
+            "final String name\nfoo() { }\n",
+            "@A final String s = 'a'\nvar y = 1\nvar z = 2\n",
+            "def m() {\n  final List<String> s = []\n  var y = 1\n}\n",
+            "x = { final String s = 'a'\n  var y = 1\n}\n",
         ],
-        &["", " ", "\n", "static ", "final ", "def ", "var ", "@A ", "String ", "=", "("],
+        &[
+            "", " ", "\n", "static ", "final ", "def ", "var ", "@A ", "String ", "=", "(", "{ }",
+            "{", "<T>", "<",
+        ],
     );
 }
 

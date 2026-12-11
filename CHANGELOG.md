@@ -67,9 +67,39 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   as `_modifiers` is, so a reparse reuses their leaves.
   `incremental_reparse.rs` tries every edit of eight texts with each of
   these words. (#132)
+- A reparse after an edit on the lines after a typed local declared
+  after `final` (`final String s = 'a'`, `@A final List<String> xs = []`)
+  gave the tree of a parse from scratch only where the edit did not make
+  the statement after it go on: the parser kept the declaration and
+  `final String` followed by `s = 'a'` as two readings past the line, so
+  the reparse reused the next statement at that fork, and typing `{ }`
+  or `<T>` at the start of a later line, or a `,` in `(a)` after
+  `println x`, brought the first line back as `final String` and
+  `s = 'a'`. The scanner now opens the declaration with
+  `_declaration_start` after `final` as it does without it
+  (`SPECIFICATION.md` §6.21), and the readings no longer fork; a closure
+  parameter after `final` takes `_closure_parameters_start`, so that
+  `{ final String a = 1 -> a }` and a default continued on the next line
+  (`{ final boolean x = a in` then `xs -> x }`) stay closure parameters.
+  A script of `final String s = 'a'` lines parses in about a third of
+  the time. STATE_COUNT 7291 → 7361, LARGE_STATE_COUNT 2640 → 2657; no
+  external token or conflict is added. Forks that remain, after
+  `final def`, `final var` or `final @A`, are listed in §6.18. (#133)
 
 ### Changed
 
+- **BREAKING:** a typed local after `final` ends at a line break where
+  the next line does not go on with it, as Groovy ends the statement
+  there and as a typed local without `final` already did:
+  `final String name` followed by `foo() { }` on the next line is the
+  blank final and the call `foo` with a closure, where it was
+  `final String` and the method `name foo() { }`; `final String var`
+  then `x = 1` is the declaration and the assignment `x = 1`, where it
+  was `final String` and `var x = 1`. A next line that opens with `()`
+  or `++` and nothing after it, which was the name's call or update, has
+  a `MISSING` name, and after annotations after `final` it makes a
+  method with no body (`final @A String s` then `()`). A next line that
+  opens with `in` reads as before. (#133)
 - STATE_COUNT 6808 → 7192 and LARGE_STATE_COUNT 2536 → 2612. Of the 384
   new states, inlining `_def_modifier` and `_var_modifier` costs 226,
   type annotations on supertypes 63, explicit type arguments 37 in a

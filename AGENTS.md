@@ -111,11 +111,16 @@ The default branch is **`main`**.
     on as a method's parameters, which ends the reading of
     `def f(a, b) { }` as `def f` and a multi-assignment there (§6.20);
   - an empty token before the type of a typed local declaration
-    (`String s`, `int a, b`, `String s = 'a'`), emitted when the
+    (`String s`, `int a, b`, `String s = 'a'`), also after `final`
+    (`final String s = 'a'`), emitted when the
     declaration ends on its line, the next line does not go on with it,
     or a list of names or an initializer follows, which the same reading
     of a statement's first name decides, so `foo bar` stays a call
-    (§6.21), and, after `def` and its modifiers in a script's or a type
+    (§6.21); after `final` a line that opens with `in` goes on with the
+    declaration and the name is not `in`, as `for (final` is the same
+    state and a for-in header may go on there, and where closure
+    parameters may start their read goes on past line breaks
+    (`{ final String a = b in` then `xs -> a }`), and, after `def` and its modifiers in a script's or a type
     body's method head, another before a return type that a method's
     name and `(` follow, past a line break too (`def static String m()`,
     §6.21);
@@ -157,7 +162,7 @@ The default branch is **`main`**.
   body, where the scanner emits nothing outside error recovery
   (§6.10); `_type_start` where a type may start (§6.15);
   `_closure_parameters_start` where closure parameters may start and
-  after a closure parameter's annotations, the one place a `->` after
+  after a closure parameter's annotations or `final`, the one place a `->` after
   an initializer ends a parameter list (`{ String a = 1 -> }`) rather
   than belonging to a lambda in the value (§6.21); `_type_only_close`
   before the `)` of a cast of an
