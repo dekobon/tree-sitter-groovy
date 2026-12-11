@@ -2870,30 +2870,37 @@ module.exports = grammar({
     // (`final String name`, a blank final). After the first declarator
     // of a typed form any may go without one (`String a = 1, b`).
     //
-    // A typed form without `final` (`String s`, `int i;`,
-    // `List<String> a, b = []`, `String s = 'a'`) opens with
+    // A typed form (`String s`, `int i;`, `List<String> a, b = []`,
+    // `String s = 'a'`, `final String s = 'a'`) opens with
     // `_declaration_start`, which the scanner emits before the type
     // when it reads such a declaration (§6.21), where a statement starts,
-    // after its annotations and as a `for` init. Its tokens are also
-    // `String` followed by the statement `s` (or `s = 'a'`), and a line
-    // break after the type or the name ends the statement in Groovy,
-    // which only the scanner sees. Apart from this form only `return`,
-    // `break` and `continue` take the token (see return_statement), so
-    // the form needs no weight, and where the scanner emits it the
-    // declaration and the two statements no longer fork.
+    // after its annotations or `final` and as a `for` init. Its tokens are
+    // also `String` followed by the statement `s` (or `s = 'a'`), or the
+    // modifier-only `final String` followed by it, and a line break after
+    // the type or the name ends the statement in Groovy, which only the
+    // scanner sees. Apart from these forms only `return`, `break` and
+    // `continue` take the token (see return_statement), and where the
+    // scanner emits it the readings no longer fork: after `final` they
+    // forked to the end of the line, and a reparse reused the statement
+    // after it whole (#133, §6.18). Without `final` the form needs no
+    // weight. With it the forms weigh what the token-less ones below do,
+    // as a declaration's weight also ranks the braces it is in: with no
+    // weight, `final def trait T` then `{ final String x }` became a trait
+    // with a field rather than a local and a block.
     //
-    // The other typed forms carry a dynamic precedence because their tokens
-    // also parse another way: `String s = 'a'` as the expression
-    // `String` followed by `s = 'a'`, and `final String s = 'a'` as
-    // the modifier-only `final String` followed by `s = 'a'`. Without
-    // a weight, which tree wins depends on tree shape, and a comment
-    // before the declaration flipped it. The blank form ranks above
-    // the initialized one, or `final String name` followed by
-    // `name = 'a'` would tie with `final String` followed by
+    // The typed forms without the token take a declaration where the
+    // scanner turns the token down (`final String s new Foo()`, `final x`
+    // then `y = 2`, a `for (final` header over lines). They carry a dynamic
+    // precedence because their tokens also parse another way:
+    // `final String s = 'a'` as the modifier-only `final String` followed
+    // by `s = 'a'`. Without a weight, which tree wins depends on tree
+    // shape, and a comment before the declaration flipped it. The blank
+    // form ranks above the initialized one, or `final String name`
+    // followed by `name = 'a'` would tie with `final String` followed by
     // `name name = 'a'`.
     //
-    // Newlines do not end a declaration, so these read wrongly with
-    // no ERROR node:
+    // Newlines do not end a declaration, so where the scanner emits no
+    // token these read wrongly with no ERROR node:
     // - `final x` followed by a line that starts with an identifier
     //   reads `x` as the type and that identifier as the name. `y = 2`
     //   becomes `final x y = 2`, the same resolution modifier-only
@@ -2903,10 +2910,11 @@ module.exports = grammar({
     //   then `String s`, `String s = 'a'` or `String s = y -> z` declares
     //   `x` and `s`, as the scanner emits `_declaration_start` there
     //   (§6.21).
-    // - `final String name` followed by a line reading `foo() { }` is
-    //   `final String` followed by the method `name foo() { }`. A
-    //   method with a body outranks the blank form, so that
-    //   `final String f(a) { }` stays a method (see method_declaration).
+    // - `final String name /* c */ foo() { }` is `final String` followed
+    //   by the method `name foo() { }`. A method with a body outranks the
+    //   blank form, so that `final String f(a) { }` stays a method (see
+    //   method_declaration). With `foo() { }` on the next line the token
+    //   opens the blank final, and the line is a call.
     // - A bare `x` followed by a line reading `y = 1` is the typed
     //   declaration `x y = 1`.
     //
@@ -2979,7 +2987,8 @@ module.exports = grammar({
       // Apache's `variableDeclaration`, and the scanner decides the type
       // after it as at a statement's start, so `def String` then `s = 1`
       // on the next line stays two statements (§6.21). `var` is one too
-      // (Apache's `modifier` lists `VAR`): `var String s = 'a'`.
+      // (Apache's `modifier` lists `VAR`): `var String s = 'a'`. After
+      // `final` alone the token opens the two forms after this one (#133).
       seq(
         repeat($.annotation),
         optional(seq(optional(finalModifier($)), choice($._def_modifier, $._var_modifier))),
@@ -2988,6 +2997,23 @@ module.exports = grammar({
         $._typed_declarator,
         repeat(seq(',', $._typed_declarator)),
       ),
+      weighted(2, seq(
+        repeat($.annotation),
+        finalModifier($),
+        $._declaration_start,
+        field('type', $._type),
+        field('name', $.identifier),
+      )),
+      weighted(TYPED_LOCAL_WEIGHT, seq(
+        repeat($.annotation),
+        finalModifier($),
+        $._declaration_start,
+        field('type', $._type),
+        choice(
+          seq($._initialized_declarator, repeat(seq(',', $._typed_declarator))),
+          seq(field('name', $.identifier), repeat1(seq(',', $._typed_declarator))),
+        ),
+      )),
       // An error production: `_missing_value` matches no input, so only
       // recovery completes it. After annotations that follow `final`, the
       // declaration that the same words may open (`_modifiers`, §6.26) is a
@@ -4485,17 +4511,18 @@ module.exports = grammar({
 
     // The second alternative never matches, like the one of
     // `closure_parameters`: it keeps `_closure_parameters_start` valid
-    // after a parameter's annotations, where the scanner decides the type
-    // of `{ @A String a = 1 -> }` (§6.21). The token of
-    // `closure_parameters` is valid only before them, so the scanner
-    // opened a declaration after them. In `closure_parameters` the
-    // alternative would cost half the states (36 against 70) and list
-    // `annotation` among that node's children in `node-types.json`; the
-    // name after the token keeps the `name` field required there.
+    // after a parameter's annotations or `final`, where the scanner decides
+    // the type of `{ @A String a = 1 -> }` and `{ final String a = 1 -> }`
+    // (§6.21). The token of `closure_parameters` is valid only before them,
+    // so the scanner opened a declaration after them. In
+    // `closure_parameters` the alternative would cost half the states (36
+    // against 70) and list `annotation` among that node's children in
+    // `node-types.json`; the name after the token keeps the `name` field
+    // required there.
     closure_parameter: $ => choice(
       parameter($, choice($._expression, $._bare_lambda_name)),
       seq(
-        repeat1($.annotation),
+        choice(repeat1($.annotation), seq(repeat($.annotation), finalModifier($))),
         $._closure_parameters_start,
         field('name', $.identifier),
       ),

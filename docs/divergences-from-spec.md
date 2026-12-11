@@ -560,10 +560,11 @@ scanner decides it (spec §6.21; see #27 below).
 
 Because a newline is whitespace (#3), the tokens of a typed
 declaration also parse as two statements: `String s = 'a'` as the
-expression `String` followed by `s = 'a'`. Where a statement starts, the
-scanner's token opens the declaration (spec §6.21), so the two readings
-no longer fork at its type. After modifiers, and where the token is not
-emitted, the typed forms carry a dynamic precedence, so the declaration
+expression `String` followed by `s = 'a'`. Where a statement starts and
+after `final` (#133), the scanner's token opens the declaration (spec
+§6.21), so the two readings no longer fork at its type. After other
+modifiers, and where the token is not emitted, the typed forms carry a
+dynamic precedence, so the declaration
 wins whenever both parse; without it a comment before the declaration
 changed the result. The cost is the reverse case: a bare `x` followed by
 `y = 1` on the next line is the declaration `x y = 1`, and `String`
@@ -584,9 +585,13 @@ bare `x` followed by `foo() { }` on the next line is the method
 `final String f(a) { }` is also `final String f` followed by the cast
 `(a) { }`. With the cast's weight that reading weighs as much as the
 method, and tree-sitter's last resort keeps the method by comparing
-symbol numbers. The weight costs the blank final one case:
-`final String name` followed by `foo() { }` on the next line is
-`final String` followed by the method `name foo() { }`.
+symbol numbers. The weight cost the blank final one case:
+`final String name` followed by `foo() { }` on the next line was
+`final String` followed by the method `name foo() { }`. Since #133 the
+scanner ends the blank final at that line break (spec §6.21), and the
+next line is the call `foo` with a closure, as Groovy reads it; with a
+block comment instead of the line break (`final String name /* c */
+foo() { }`) it is still the method.
 
 In a class body the weights rank a typed field above a method with a
 body, and give a field with modifiers only a negative weight. Without

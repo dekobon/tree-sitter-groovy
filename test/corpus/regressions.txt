@@ -439,3 +439,317 @@ do a(); while (c)
         function: (identifier)
         arguments: (argument_list)))
     condition: (identifier)))
+
+==================
+dekobon 133 closure and type arguments on the lines after a declaration after a final typed local
+==================
+
+final String s = 'a'
+var x = 1
+{ }
+final String t = 'b'
+var y = 1
+<T>var z = 2
+
+---
+
+(source_file
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (method_invocation
+        function: (number_literal)
+        closure: (closure))))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (binary_expression
+        left: (binary_expression
+          left: (number_literal)
+          right: (identifier))
+        right: (identifier))))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (number_literal))))
+
+==================
+dekobon 133 final typed local without initializer ends at the line break
+==================
+
+final String name
+foo() { }
+
+---
+
+(source_file
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list)
+      closure: (closure))))
+
+==================
+dekobon 133 final closure parameter with a default continued on the next line
+==================
+
+f = { final String a = 1 -> a }
+g = { final boolean x = a in
+  xs -> x }
+h = { final T x = a as
+  T -> x }
+k = { final boolean x = a instanceof
+  T -> x }
+
+---
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (closure
+        (closure_parameters
+          (closure_parameter
+            type: (type_identifier)
+            name: (identifier)
+            default: (number_literal)))
+        (expression_statement
+          (identifier)))))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (closure
+        (closure_parameters
+          (closure_parameter
+            type: (type_identifier)
+            name: (identifier)
+            default: (membership_expression
+              element: (identifier)
+              collection: (identifier))))
+        (expression_statement
+          (identifier)))))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (closure
+        (closure_parameters
+          (closure_parameter
+            type: (type_identifier)
+            name: (identifier)
+            default: (cast_expression
+              value: (identifier)
+              type: (type_identifier))))
+        (expression_statement
+          (identifier)))))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (closure
+        (closure_parameters
+          (closure_parameter
+            type: (type_identifier)
+            name: (identifier)
+            default: (instanceof_expression
+              value: (identifier)
+              type: (type_identifier))))
+        (expression_statement
+          (identifier))))))
+
+==================
+dekobon 133 for-in header after final split across lines around in
+==================
+
+for (final String s
+     in list) { }
+for (final x in
+     xs) { }
+for (final @A List<String> s
+     in
+     list) { }
+final InputStream s
+in.close()
+
+---
+
+(source_file
+  (for_in_statement
+    type: (type_identifier)
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (generic_type
+      base: (type_identifier)
+      arguments: (type_arguments
+        (type_identifier)))
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (expression_statement
+    (method_invocation
+      function: (field_access
+        object: (identifier)
+        field: (identifier))
+      arguments: (argument_list))))
+
+==================
+dekobon 133 for-in header after final split before an operand of in or a colon
+==================
+
+for (final T x
+in[1]) { }
+for (final T x
+in +list) { }
+for (final X in
+xs) { }
+for (final T x
+: xs) { }
+
+---
+
+(source_file
+  (for_in_statement
+    type: (type_identifier)
+    variable: (identifier)
+    value: (list_literal
+      (number_literal))
+    body: (block))
+  (for_in_statement
+    type: (type_identifier)
+    variable: (identifier)
+    value: (unary_expression
+      operand: (identifier))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    type: (type_identifier)
+    variable: (identifier)
+    value: (identifier)
+    body: (block)))
+
+==================
+dekobon 133 for-in header after final split before an operand that opens with an update
+==================
+
+for (final @A T x
+in ++xs) {}
+for (final T y
+in --ys) {}
+final T z
+in++
+
+---
+
+(source_file
+  (for_in_statement
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    variable: (identifier)
+    value: (unary_update_expression
+      operand: (identifier))
+    body: (block))
+  (for_in_statement
+    type: (type_identifier)
+    variable: (identifier)
+    value: (unary_update_expression
+      operand: (identifier))
+    body: (block))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (expression_statement
+    (update_expression
+      operand: (identifier))))
+
+==================
+dekobon 133 a final typed local before a line that opens with in
+==================
+
+final String var
+in()
+final T x
+in[0] = 1
+final T y
+in = 1
+final T w
+in(1)
+
+---
+
+(source_file
+  (field_declaration
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)))
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list)))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (expression_statement
+    (assignment_expression
+      left: (subscript_expression
+        object: (identifier)
+        index: (number_literal))
+      right: (number_literal)))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (number_literal)))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list
+        (number_literal)))))
+
+==================
+dekobon 133 a final typed local in braces after a final def local
+==================
+
+final def trait T
+{ final String x }
+
+---
+
+(source_file
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (block
+    (local_variable_declaration
+      type: (type_identifier)
+      name: (identifier))))

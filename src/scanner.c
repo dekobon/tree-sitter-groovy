@@ -1087,6 +1087,7 @@ static bool next_line_continues(
     TSLexer *lexer,
     bool slash,
     bool declaration,
+    bool loop_variable,
     bool no_close_ahead
 );
 
@@ -1158,7 +1159,7 @@ static int default_line_follows(
             return lexer->lookahead == '>' ? LINE_ARROW : LINE_ENDS;
         }
     }
-    return next_line_continues(lexer, slash, false, no_close_ahead)
+    return next_line_continues(lexer, slash, false, false, no_close_ahead)
         ? LINE_GOES_ON
         : LINE_ENDS;
 }
@@ -1183,10 +1184,15 @@ static int default_line_follows(
 // key (`name:`), which starts no closure parameter: the `->` after it is a
 // lambda's, and the list a call's arguments (`foo a, () -> b`,
 // `foo a, k: (x) -> b`). §6.21 reads the same after the `=` of a declared
-// name (`{ String a = 1 -> }`).
+// name (`{ String a = 1 -> }`). With `wrapped`, after `final`, no line break
+// ends the list: the parser keeps the closure's reading of `{ final` across
+// lines, as the grammar does not end a parameter at a line break, so the
+// look-ahead takes the parameters wherever that reading may reach `->`
+// (`{ final String a = b in` then `xs -> a }`, §6.21).
 static bool parameters_follow(
     TSLexer *lexer,
     unsigned budget,
+    bool wrapped,
     bool no_close_ahead
 ) {
     unsigned depth = 0;
@@ -1214,7 +1220,7 @@ static bool parameters_follow(
         bool after_annotation_name = annotation_name;
         annotation_name = false;
         if (is_line_break(c)) {
-            if (depth == 0 && !continued) {
+            if (depth == 0 && !continued && !wrapped) {
                 int line =
                     default_line_follows(lexer, after_var, no_close_ahead);
                 if (line != LINE_GOES_ON) {
@@ -1383,7 +1389,7 @@ static bool name_argument_rest(
         return true;
     }
     if (c == ',') {
-        return !parameters_follow(lexer, NAME_ARGUMENT_LOOKAHEAD_ITEMS,
+        return !parameters_follow(lexer, NAME_ARGUMENT_LOOKAHEAD_ITEMS, false,
                                   no_close_ahead);
     }
     if (c == '=') {
@@ -3029,6 +3035,35 @@ static inline bool in_for_header(const bool *valid_symbols) {
         && valid_symbols[ARRAY_VALUE_START];
 }
 
+// SPECIFICATION.md §6.21 — whether DECLARATION_START is decided after
+// `final`, with or without annotations: a type may start (TYPE_START), no
+// call may (COMMAND_STATEMENT_START), and neither may the `var` of a
+// multi-assignment (VAR_NAMES_KEYWORD), which annotations alone leave valid.
+// After `def` or `var` the state differs. `for (final` leads to such a state
+// too, where `in_for_header` is false, and Groovy's lexer drops line breaks
+// in the header, so the name may be the variable of a for-in loop whose `in`
+// opens the next line (`for (final String s` then `in list)`) or is the next
+// word (`for (final x in` then `xs)`). The scanner does not tell that header
+// from a statement here, so it emits no DECLARATION_START in either case
+// (`next_line_continues`, `loop_operator_name`), and the declaration is read
+// as it was before the token was valid after `final` (#133).
+static inline bool after_final_modifier(const bool *valid_symbols) {
+    return valid_symbols[TYPE_START]
+        && !valid_symbols[COMMAND_STATEMENT_START]
+        && !valid_symbols[VAR_NAMES_KEYWORD];
+}
+
+// Whether a declared name after `final` is `in`, which may be the operator
+// of a for-in loop's header after its variable (`after_final_modifier`).
+static inline bool loop_operator_name(
+    const bool *valid_symbols,
+    const char *name,
+    unsigned len
+) {
+    return word_is(name, len, "in") && !in_for_header(valid_symbols)
+        && after_final_modifier(valid_symbols);
+}
+
 // Skips what the grammar's extras skip on a line: spaces, tabs, line
 // escapes, form feeds and vertical tabs, and with `comments` block comments
 // as well, which may span lines, as Groovy's lexer hides a line break inside
@@ -3173,11 +3208,15 @@ static bool read_dimensions(TSLexer *lexer, bool no_close_ahead) {
 // `Tab x` then `(int x) { }` stays the method `x`, where Groovy reads the
 // declaration and the call `int(x, { })`, which has no reading here. `in`
 // and `as` start the next statement, as in Groovy (`InputStream in` then
-// `in.close()`).
+// `in.close()`), except after a name that may be the variable of a for-in
+// loop (`loop_variable`, after `final`, see `after_final_modifier`), where
+// `in` may go on with the loop's header (`for (final String s` then
+// `in list)`).
 static bool next_line_continues(
     TSLexer *lexer,
     bool slash,
     bool declaration,
+    bool loop_variable,
     bool no_close_ahead
 ) {
     int32_t c = lexer->lookahead;
@@ -3220,7 +3259,8 @@ static bool next_line_continues(
     }
     char word[sizeof "instanceof"];
     unsigned len = read_word(lexer, word, sizeof word);
-    return word_is(word, len, "instanceof");
+    return word_is(word, len, "instanceof")
+        || (loop_variable && word_is(word, len, "in"));
 }
 
 // After the first declared name of a typed declaration and the spaces after
@@ -3238,6 +3278,12 @@ static bool next_line_continues(
 // `String b = x -> y`). `->`, `(`, a name or anything else on the line is no
 // declaration.
 //
+// After `final` where closure parameters may start (`final_parameter`), the
+// `->` is looked for past line breaks, after the `=` and after the line
+// break that would end the declaration (`{ final String a, b` then
+// `c -> a }`), as the parser reads the parameters before the token was valid
+// there (#133); with no `->` the declaration ends at the line break.
+//
 // In a `for` header (`in_for_header`) Groovy's lexer drops line breaks, so
 // they end nothing there: past Groovy's trivia only `;` ends the declaration
 // (`for (int i` then `; i < n; i++)`), and `,` and `=` go on with it, while
@@ -3252,6 +3298,11 @@ static bool declaration_end_follows(
     bool no_close_ahead
 ) {
     bool header = in_for_header(valid_symbols);
+    bool after_final = !header && after_final_modifier(valid_symbols);
+    // After `final` where closure parameters may start
+    // (`{ final String a = 1 -> }`).
+    bool final_parameter = after_final
+        && valid_symbols[CLOSURE_PARAMETERS_START];
     for (; *items < DECLARATION_LOOKAHEAD_ITEMS; (*items)++) {
         bool slash = false;
         if (header) {
@@ -3287,8 +3338,12 @@ static bool declaration_end_follows(
                 return false;
             }
             if (slash || lexer->lookahead != '=') {
-                return !next_line_continues(lexer, slash, true,
-                                            no_close_ahead);
+                return !next_line_continues(lexer, slash, true, after_final,
+                                            no_close_ahead)
+                    && !(final_parameter
+                         && parameters_follow(
+                             lexer, DECLARATION_LOOKAHEAD_ITEMS - *items, true,
+                             no_close_ahead));
             }
             c = '=';
         }
@@ -3298,7 +3353,7 @@ static bool declaration_end_follows(
                 && !(valid_symbols[CLOSURE_PARAMETERS_START]
                      && parameters_follow(lexer,
                                           DECLARATION_LOOKAHEAD_ITEMS - *items,
-                                          no_close_ahead));
+                                          final_parameter, no_close_ahead));
         }
         if (is_identifier_start(c)) {
             char word[sizeof "else"];
@@ -3392,7 +3447,8 @@ static bool declared_name_follows(
     char name[sizeof "synchronized"];
     unsigned len = read_word(lexer, name, sizeof name);
     if (is_reserved_variable_name(name, len)
-        || opens_dollar_slashy(name, len, lexer)) {
+        || opens_dollar_slashy(name, len, lexer)
+        || loop_operator_name(valid_symbols, name, len)) {
         return false;
     }
     if (method) {
@@ -3578,6 +3634,7 @@ static bool scan_typed_statement_start(
     unsigned items = 0;
     lexer->result_symbol = DECLARATION_START;
     return !keyword && valid_symbols[DECLARATION_START]
+        && !loop_operator_name(valid_symbols, name, len)
         && declaration_end_follows(lexer, &items, valid_symbols,
                                    no_close_ahead);
 }
