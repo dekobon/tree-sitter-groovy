@@ -1,5 +1,5 @@
 //! Consistency tests for assumptions the scanner makes about the parse
-//! table (`SPECIFICATION.md` §6.17, §6.18, §6.28).
+//! table (`SPECIFICATION.md` §6.11, §6.17, §6.18, §6.28).
 //!
 //! Where no expression ends, the scanner reads the `(` of a line as far as
 //! `STATEMENT_PAREN` does after an expression only in its `LAMBDA_START`
@@ -8,7 +8,9 @@
 //! external scanner state with the first token and not the second, where
 //! that `(` would no longer be read. The second checks that
 //! `NAME_STATEMENT_START` is valid exactly where `COMMAND_STATEMENT_START`
-//! is, but right after a jump keyword.
+//! is, but right after a jump keyword. The third checks that
+//! `CLOSURE_CAST_DOT` is valid only after the first name of a cast's type,
+//! where `CLOSURE_CAST_CLOSE` is valid as well.
 
 use std::path::PathBuf;
 
@@ -111,5 +113,31 @@ fn name_statement_start_is_valid_where_command_statement_start_is() {
         without_name.is_empty(),
         "external scanner states with _command_statement_start, no \
          _jump_statement_end and no _name_statement_start: {without_name:?}",
+    );
+}
+
+/// §6.11 — the scanner reads a dotted name to its `)` and the `{` where
+/// `_closure_cast_dot` is valid, which keeps a line of such names linear
+/// only while that is after the first name alone: there the `)` of a cast
+/// of a closure may follow as well, so `_closure_cast_close` is valid. In a
+/// state with the first token and not the second the read would run again
+/// at a later `.` of the name. The implication alone does not show that:
+/// `a_dotted_closure_cast_type_is_read_a_bounded_number_of_times`
+/// (`dotted_cast_type_cost.rs`) measures the read.
+#[test]
+fn closure_cast_dot_is_valid_only_where_closure_cast_close_is() {
+    let parser = read_repo_file("src/parser.c");
+    let states = external_scanner_states(&parser);
+    assert!(
+        !states_where(&states, |entry| is_valid(entry, "closure_cast_dot")).is_empty(),
+        "no state with _closure_cast_dot",
+    );
+    let missing = states_where(&states, |entry| {
+        is_valid(entry, "closure_cast_dot") && !is_valid(entry, "closure_cast_close")
+    });
+    assert!(
+        missing.is_empty(),
+        "external scanner states with _closure_cast_dot and no \
+         _closure_cast_close: {missing:?}",
     );
 }

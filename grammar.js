@@ -1332,6 +1332,12 @@ module.exports = grammar({
     // `def` and its modifiers (`def static String m()`), emitted where a
     // method's name and `(` follow the type, past a line break too.
     $._method_type_start,
+    // §6.11 — the `)` of parentheses around a name before a `{` on its
+    // line, which closes only the cast of the closure
+    // (`(Runnable) { run() }`), and the first `.` of a dotted name in such
+    // parentheses (`(a.b.C) { }`), which only that cast's type takes.
+    $._closure_cast_close,
+    $._closure_cast_dot,
     // Never referenced by a rule: valid only during error recovery, when
     // the scanner must not emit context-sensitive tokens.
     $._error_sentinel,
@@ -3860,6 +3866,34 @@ module.exports = grammar({
         choice(alias($._cast_close, ')'), alias($._cast_word_close, ')')),
         field('value', $._expression),
       ))),
+      // The cast of a closure (`(Runnable) { run() }`). The same tokens are
+      // a call of the parentheses with the closure, which the cast outranks
+      // as above, but the two readings stayed alive past the statement and
+      // split at a later reduction, where a reparse reused the next
+      // statement whole (§6.18, #144). Only this alternative takes the two
+      // tokens that the scanner emits where a `{` follows the `)` on its
+      // line (§6.11), so neither reading of the parentheses but this cast
+      // goes on past them, and they do not fork: `_closure_cast_close` is
+      // the `)` after a name, where the name has not been reduced yet, and
+      // `_closure_cast_dot` the first `.` of a dotted name, where the
+      // parser would fork into a type and a member access. It weighs as
+      // the cast above, so that ties of a cast with a method that parse
+      // without an `ERROR` stay as they are (`String f ()(a.b) { a }`).
+      // The name is a rule of its own, not `_cast_name_type`, and the `)`
+      // the scanner's after either type: after `_cast_name_type` a plain
+      // `)` closes the cast whose operand is on a later line, and error
+      // recovery went back to that state from a stray `)` in the closure
+      // (`(T) { x.)m() }`), took it for the cast's and ended the class
+      // around the cast at the closure's `}`.
+      weighted(CAST_WEIGHT, prec.right(PREC.CAST, seq(
+        statementParen($),
+        field('type', choice(
+          $._closure_cast_name_type,
+          alias($._closure_cast_qualified_type, $.qualified_type),
+        )),
+        alias($._closure_cast_close, ')'),
+        field('value', $._expression),
+      ))),
       // The cast whose operand is on a later line, in two alternatives by
       // its type. A name or a dotted name may be an expression too, and the
       // scanner turns that cast down with `_relational_close` where its `)`
@@ -3881,6 +3915,24 @@ module.exports = grammar({
         choice(')', $._type_only_close),
         field('value', $._expression),
       ))),
+    ),
+
+    // The dotted type of the cast of a closure, a `qualified_type` whose
+    // first `.` is the scanner's (§6.11). The scanner has read its names
+    // up to the `)` and the `{`, so the other dots are the in-grammar ones.
+    // The type of the cast of a closure where the parentheses may hold an
+    // expression instead, as `_cast_name_type` is of the cast whose operand
+    // is on a later line.
+    _closure_cast_name_type: $ => choice(
+      alias($.identifier, $.type_identifier),
+      $.qualified_type,
+    ),
+
+    _closure_cast_qualified_type: $ => seq(
+      alias($.identifier, $.type_identifier),
+      alias($._closure_cast_dot, '.'),
+      alias($.identifier, $.type_identifier),
+      repeat(seq('.', alias($.identifier, $.type_identifier))),
     ),
 
     // The type of a cast whose operand is on a later line, where the

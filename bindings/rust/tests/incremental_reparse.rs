@@ -1512,22 +1512,29 @@ fn a_comment_on_the_line_after_a_labeled_block_moves_into_it_on_reparse() {
 
 /// A known limitation (`SPECIFICATION.md` §6.2): the runtime reuses a node
 /// only while one stack version exists, and breaks a reused node down for a
-/// changed token after it only then. `(x) { }` keeps two alive past the
-/// statement after it, so `return x` is reused whole at the fork, and the
-/// `/` after it is lexed where a statement may start, which opens a slashy
+/// changed token after it only then. `(x.y /* c */) { }` keeps two alive
+/// past the statement after it, the cast of the closure and the call of
+/// `(x.y)` with it, so `return x` is reused whole at the fork, and the `/`
+/// after it is lexed where a statement may start, which opens a slashy
 /// string, where a parse from scratch reads the `/` after the operand as
-/// division. `throw x` and `assert x` do the same. This test pins the
-/// difference. If it fails, the two parses agree again: remove the
-/// limitation from §6.2.
+/// division. `throw x` and `assert x` do the same. Without the comment the
+/// scanner's `_closure_cast_dot` leaves only the cast (§6.11, #144), as its
+/// `_closure_cast_close` does for `(x) { }` and `(x /* c */) { }`, and the
+/// two parses agree (`CLOSURE_CAST_EDIT_SEQUENCES`).
+/// This test pins the difference. If it fails, the two parses agree again:
+/// remove the limitation from §6.2.
 #[test]
 fn a_slash_after_a_return_value_after_a_fork_opens_a_string_on_reparse() {
-    const TEXT: &str = "def f() {\n  (x) { }\n  return x // c\n  x\n}\n";
+    const TEXT: &str = "def f() {\n  (x.y /* c */) { }\n  return x // c\n  x\n}\n";
     /// The offset between the slashes of `// c`, where `x` is inserted.
-    const INSERT_AT: usize = 32;
+    const INSERT_AT: usize = 42;
 
     let mut parser = parser();
     let (edited, incremental, fresh) = reparse(&mut parser, TEXT, INSERT_AT, INSERT_AT, "x");
-    assert_eq!(edited, "def f() {\n  (x) { }\n  return x /x/ c\n  x\n}\n");
+    assert_eq!(
+        edited,
+        "def f() {\n  (x.y /* c */) { }\n  return x /x/ c\n  x\n}\n"
+    );
     assert!(!incremental.root_node().has_error());
     assert!(!fresh.root_node().has_error());
 
@@ -1823,20 +1830,24 @@ fn reparse_after_closure_call_edit_sequences_matches_parse_from_scratch() {
 }
 
 /// A known limitation (`SPECIFICATION.md` §6.18): the runtime reuses a node
-/// only while one stack version exists. `(a) { }` keeps two alive past the
-/// statement after it, the cast of the closure and the call of `(a)` with
-/// it, so `foo { yield / 2 }.bar()` after it is reused whole at the fork.
-/// Deleting the `b` of `(b) { }` on the next line leaves `()`, which opens
-/// no statement and goes on with the call before it (§6.18). From scratch
-/// `(a) { }` is the cast, as before the edit; the reparse keeps the call
-/// reading of it, with no `ERROR`. `x++ / 2` in the closure does the same.
-/// This test pins the difference. If it fails, the two parses agree again:
-/// remove the limitation from §6.18.
+/// only while one stack version exists. `(a.b /* c */) { }` keeps two alive
+/// past the statement after it, the cast of the closure and the call of
+/// `(a.b)` with it, so `foo { yield / 2 }.bar()` after it is reused whole
+/// at the fork. Deleting the `b` of `(b) { }` on the next line leaves `()`,
+/// which opens no statement and goes on with the call before it (§6.18).
+/// From scratch `(a.b /* c */) { }` is the cast, as before the edit; the
+/// reparse keeps the call reading of it, with no `ERROR`. `x++ / 2` in the
+/// closure does the same. Without the comment the scanner's
+/// `_closure_cast_dot` leaves only the cast (§6.11, #144), as its
+/// `_closure_cast_close` does for `(a) { }` and `(a /* c */) { }`, and the
+/// two parses agree (`CLOSURE_CAST_EDIT_SEQUENCES`). This test pins the
+/// difference. If it fails, the two parses agree again: remove the
+/// limitation from §6.18.
 #[test]
 fn deleting_a_name_after_a_forked_call_flips_the_cast_before_it() {
     for text in [
-        "(a) { }\nfoo { yield / 2 }.bar()\n(b) { }\n",
-        "(x) { }\nfoo { x++ / 2 }.bar()\n(b) { }\n",
+        "(a.b /* c */) { }\nfoo { yield / 2 }.bar()\n(b) { }\n",
+        "(x.y /* c */) { }\nfoo { x++ / 2 }.bar()\n(b) { }\n",
     ] {
         let at = text.rfind('b').expect("the name on the last line");
         let mut parser = parser();
@@ -1856,6 +1867,170 @@ fn deleting_a_name_after_a_forked_call_flips_the_cast_before_it() {
             first(&incremental).as_deref(),
             Some("method_invocation"),
             "the reparse now matches the parse from scratch: {edited:?}",
+        );
+    }
+}
+
+/// #144: parentheses around a name or a dotted name and a closure on their
+/// line are the cast of the closure or a call of the parentheses with it.
+/// The parser kept both readings past the statement, and a reparse reused
+/// the statement after it at the fork: `{ }` typed on the line after
+/// `var x = 1` reparsed to `x = 1` and a block, where a parse from scratch
+/// reads the call `1({ })`, and `<T> var z` typed there reparsed the first
+/// line to the call of the parentheses, where a parse from scratch keeps
+/// the cast. Only the cast now takes the
+/// `)` before the `{` (`_closure_cast_close`) and the first `.` of a dotted
+/// name (`_closure_cast_dot`, §6.11), so the two readings no longer fork.
+/// The texts hold such a cast as a statement, an assignment's value, an
+/// argument, a ternary's arm, in a method's body, as a `return` value and
+/// with a comment or spaces in the parentheses. `CLOSURE_CAST_DIVERGENCES`
+/// lists the edits that still reparse to another tree, each with an `ERROR`
+/// and each the same on the grammar before.
+const CLOSURE_CAST_TEXTS: &[&str] = &[
+    "(a) { }\nvar x = 1\n",
+    "x = (a.b) { }\nvar y = 1\n",
+    "foo((a) { })\nvar x = 1\n",
+    "y = c ? (a.B) { } : b\nvar x = 1\n",
+    "def f() {\n  (a) { it }\n  def y = 2\n}\n",
+    "return (Foo) { }\nString s\n",
+    "(a /* c */) { }\nvar x = 1\n",
+    "(a . b) { }\nvar x = 1\n",
+];
+
+#[test]
+fn reparse_after_closure_cast_edits_matches_parse_from_scratch() {
+    assert_every_edit_reparses_except(
+        CLOSURE_CAST_TEXTS,
+        &["", "{ }", "{", "<T>", "<", "<T> var z", "x", "\n", "."],
+        CLOSURE_CAST_DIVERGENCES,
+    );
+}
+
+/// The edits of `reparse_after_closure_cast_edits_matches_parse_from_scratch`
+/// whose reparse differs from the parse from scratch: a `<` typed after an
+/// `=`, which
+/// `a_less_than_typed_after_an_equals_recovers_differently_on_reparse` pins.
+const CLOSURE_CAST_DIVERGENCES: &[KnownDivergence] = &[
+    ("x = (a.b) { }\nvar y = 1\n", 3, 3, "<"),
+    ("x = (a.b) { }\nvar y = 1\n", 3, 4, "<"),
+    ("x = (a.b) { }\nvar y = 1\n", 4, 5, "<T>"),
+    ("x = (a.b) { }\nvar y = 1\n", 4, 7, "<T>"),
+    ("y = c ? (a.B) { } : b\nvar x = 1\n", 3, 3, "<"),
+    ("y = c ? (a.B) { } : b\nvar x = 1\n", 3, 4, "<"),
+    ("y = c ? (a.B) { } : b\nvar x = 1\n", 4, 5, "<T>"),
+    ("y = c ? (a.B) { } : b\nvar x = 1\n", 4, 6, "<T>"),
+];
+
+/// Asserts that each edit reparses to another tree than a parse from
+/// scratch, both with an `ERROR`.
+fn assert_each_edit_still_diverges(known: &[KnownDivergence]) {
+    let mut parser = parser();
+    for &(text, start, old_end, insertion) in known {
+        let (edited, incremental, fresh) = reparse(&mut parser, text, start, old_end, insertion);
+        assert!(incremental.root_node().has_error(), "{edited:?}");
+        assert!(fresh.root_node().has_error(), "{edited:?}");
+        assert_ne!(
+            dumped(&incremental),
+            dumped(&fresh),
+            "the reparse of {edited:?} now matches the parse from scratch: \
+             remove the edit from the divergences",
+        );
+    }
+}
+
+/// A known limitation: `<` or `<T>` typed after the `=` of an assignment
+/// whose value is the cast of a closure (`x =< (a.b) { }`) is an `ERROR`,
+/// which the reparse recovers as an assignment and a parse from scratch as a
+/// comparison. The grammar before #144 does the same. If this test fails,
+/// the two parses agree again: remove the edits.
+#[test]
+fn a_less_than_typed_after_an_equals_recovers_differently_on_reparse() {
+    assert_each_edit_still_diverges(CLOSURE_CAST_DIVERGENCES);
+}
+
+/// A known limitation of the runtime (`SPECIFICATION.md` §6.11): a node is
+/// reused only while one stack version exists. Since #144 the cast of a
+/// closure no longer forks, so a reparse may reuse its statement whole
+/// where the grammar before broke it down, and an edit of a text that
+/// already has an `ERROR` can then recover differently. In the first text,
+/// `=` typed after `x` gives two tied recoveries of the first line: a parse
+/// from scratch merges them and keeps the call `x.r()`, the reparse reuses
+/// `(b){}` on one version and keeps the assignment. In the second, whose
+/// `(*/a)` is already an `ERROR`, `/*` typed at the start of the next line
+/// makes the reparse reuse the ternary with that `ERROR` in its cast, which
+/// the runtime does for a node that holds an `ERROR` and is none. The
+/// grammar before gives both differences once the cast's type is an array
+/// type (`(b[]){}`, `(*/a[])`), which never forked. If this test
+/// fails, the two parses agree again: remove the edit.
+#[test]
+fn an_edit_of_a_text_with_an_error_before_a_closure_cast_recovers_differently_on_reparse() {
+    assert_each_edit_still_diverges(&[
+        ("x}.r()\n(b){}", 1, 1, "="),
+        ("y = c ? (*/a) { } : b\ndef y = 2\n", 22, 22, "/*"),
+    ]);
+}
+
+/// #144: the edits of the issue, `{ }` and `<T> var z` typed on the line
+/// after `var x = 1`, also one character at a time, after a cast of a
+/// closure as a statement, an assignment's value, a `return` value and in
+/// a closure; and the `b` of `(b) { }` deleted after a call that a closure's
+/// `yield / 2` or `x++ / 2` divides (see
+/// `deleting_a_name_after_a_forked_call_flips_the_cast_before_it`), and `x`
+/// typed between the slashes of a comment after a `return` (see
+/// `a_slash_after_a_return_value_after_a_fork_opens_a_string_on_reparse`),
+/// both also with a comment after the name; `<T> var z` typed after a
+/// cast whose dotted name has spaces around its `.`; and a `/*` typed
+/// between the `)` and a `(` that replaced the closure's `{`, where the
+/// reparse reuses the name of the cast whole and lexes the `)` in the state
+/// after it, which must read no cast of the later line there.
+const CLOSURE_CAST_EDIT_SEQUENCES: &[(&str, &[Edit])] = &[
+    ("(a) { }\nvar x = 1\n", &[(18, 0, "{ }")]),
+    ("(a) { }\nvar x = 1\n", &[(18, 0, "<T> var z")]),
+    ("x = (a.b) { }\nvar x = 1\n", &[(24, 0, "{ }")]),
+    ("x = (a.b) { }\nvar x = 1\n", &[(24, 0, "<T> var z")]),
+    (
+        "(a) { }\nvar x = 1\n",
+        &[(18, 0, "{"), (19, 0, " "), (20, 0, "}")],
+    ),
+    (
+        "(a.b.C) { }\nvar x = 1\n",
+        &[(22, 0, "<"), (23, 0, "T"), (24, 0, ">")],
+    ),
+    ("return (Foo) { }\nvar x = 1\n", &[(27, 0, "{ }")]),
+    ("c = {\n  (a) { }\n  var x = 1\n}\n", &[(28, 0, "{ }")]),
+    (
+        "(a) { }\nfoo { yield / 2 }.bar()\n(b) { }\n",
+        &[(33, 1, "")],
+    ),
+    ("(x) { }\nfoo { x++ / 2 }.bar()\n(b) { }\n", &[(31, 1, "")]),
+    (
+        "def f() {\n  (x) { }\n  return x // c\n  x\n}\n",
+        &[(32, 0, "x")],
+    ),
+    (
+        "(a /* c */) { }\nfoo { yield / 2 }.bar()\n(b) { }\n",
+        &[(41, 1, "")],
+    ),
+    (
+        "def f() {\n  (x /* c */) { }\n  return x // c\n  x\n}\n",
+        &[(40, 0, "x")],
+    ),
+    ("(a . b) { }\nvar x = 1\n", &[(22, 0, "<T> var z")]),
+    (
+        "def f() {\n  (a) { it }\n  def y = 2\n}\n",
+        &[(17, 1, "("), (16, 1, "/*")],
+    ),
+];
+
+#[test]
+fn reparse_after_closure_cast_edit_sequences_matches_parse_from_scratch() {
+    let mut parser = parser();
+    for &(text, edits) in CLOSURE_CAST_EDIT_SEQUENCES {
+        let (edited, incremental, fresh) = reparse_sequence(&mut parser, text, edits);
+        assert_eq!(
+            dumped(&incremental),
+            dumped(&fresh),
+            "after the edits of {text:?}: {edited:?}",
         );
     }
 }
