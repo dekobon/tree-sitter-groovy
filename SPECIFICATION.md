@@ -1946,7 +1946,8 @@ opens the next; Groovy reads `foo({ }) / 2`.
 One reparse differs from a parse from scratch, by the runtime's limit
 that §6.18 records: a node is reused, and broken down for a changed
 token after it, only while one stack version exists. After a statement
-that keeps two alive, such as `(x) { }`, a `return`, `throw` or
+that keeps two alive, such as `(x.y /* c */) { }` (§6.11; `(x) { }` did
+before #144), a `return`, `throw` or
 `assert` statement is reused whole at the fork, and the token after it
 is lexed in the state after a statement, where a slashy string may
 open. So `return x // c` edited into `return x /x/ c` reparses to
@@ -2632,6 +2633,186 @@ Runs of lines whose cast's operand would be on
 a next line that does not open with `(` stay quadratic, as at v0.6.0:
 `x.y = z * (w)` (2.0 s for 4,000 lines) and
 `this.total = base + (int) (offset)` (4.1 s).
+
+Parentheses around a name and a closure on their line are the cast of the
+closure (`(Runnable) { run() }`), as Apache's `castExprAlt` comes first,
+and also a call of the parentheses with the closure. The cast outranks the
+call by CAST_WEIGHT, but both readings stayed alive as stack versions past
+the statement and split at a later reduction, where a reparse had reused
+the statement after it whole (§6.18, #144). Two tokens that only the cast
+of a closure takes end the other reading where one stack version exists,
+so the two never fork:
+
+```text
+Emit CLOSURE_CAST_CLOSE for a `)` instead of CAST_CLOSE when it is valid
+and `{` is the first character after the trivia above: a word or an
+operator before the `{` (`(a) as { }`, `(a) !{ }`) leaves CAST_CLOSE and
+the tokens above as they were. Where it is valid and CAST_CLOSE is not,
+emit it on the same condition and return false on any other input.
+
+Emit CLOSURE_CAST_DOT for a `.` when it is valid and, after the `.`:
+  - a name that is not `new` or `case`, and any further `.` and such a
+    name, with only spaces and tabs between them; then
+  - `)`, then only spaces and tabs, then `{`.
+On any other input return false; the in-grammar lexer then reads the `.`.
+Neither is emitted during error recovery.
+```
+
+`parenthesized_type_cast` takes them in an alternative of its own, with
+CAST_WEIGHT: `(`, a `_closure_cast_name_type` or a dotted type whose
+first `.` is CLOSURE_CAST_DOT, CLOSURE_CAST_CLOSE and the value. Both
+tokens are aliased, to `)` and `.`, and the dotted type to
+`qualified_type`, so the tree is the one from before.
+
+After one name the parser has not yet chosen between a type and an
+expression: the `)` is the look-ahead that decides, and
+CLOSURE_CAST_CLOSE is valid exactly there, where the parentheses hold a
+name that may be a type's, whatever trivia surrounds it
+(`(a /* c */) { }`). On that token only the name of the cast is reduced;
+the parenthesized expression, which takes CAST_CLOSE, has no action. A
+dotted name forks earlier, at its first `.`, into a `qualified_type` and
+a member access, and the `)` comes too late for the access, whose state
+does not tell `(a.b)` from `(foo().b)`. CLOSURE_CAST_DOT is valid after
+the first name only, whatever trivia comes before the `.`
+(`(a /* c */ . b) { }`), and on it only the type goes on. The scanner has
+then read the names to the `)` and the `{`, so the rest of that type
+takes the in-grammar `.`. The grammar reserves `new` and `case`
+outside a property's name, so a type holds neither, and `(a.new) { }` and
+`(a.case) { }` stay calls of the parentheses; any other keyword lexes as
+a name in the type, as it does in the cast that forks (`(a.class) { }` is
+a cast).
+
+The name is a rule of its own, not the `_cast_name_type` of the cast
+whose operand is on a later line, and the `)` after the dotted type is
+the scanner's too. After `_cast_name_type` an in-grammar `)` closes that
+other cast, and error recovery, which goes back to an earlier state that
+takes the token it stopped at, went back there from a stray `)` in the
+closure: in a class, `def f = (T) { x.)m() }` then `int y` became the
+cast of `m()` with the `) { x.` before it in an `ERROR`, the closure's
+`}` closed the class, and `int y` was a statement of the script. After
+this rule only CLOSURE_CAST_CLOSE is valid, which no recovery holds, and
+that input recovers as before, inside the closure. A reparse that reuses
+the name whole lexes the `)` in the state after it, where
+CLOSURE_CAST_CLOSE is valid and CAST_CLOSE is not; the scanner decides
+it on the same condition there, and where no `{` follows, the in-grammar
+`)` has no action and the parser breaks the name down and lexes the `)`
+again after its last word.
+
+The read for CLOSURE_CAST_DOT takes no comment, string, line escape or
+line break: it ends on its line, at the first character that is none of
+the above, and is made once for a name, as the token is valid only after
+the first one (`bindings/rust/tests/dotted_cast_type_cost.rs` compares
+the bytes read for a name at two lengths). The `)` is read as CAST_CLOSE
+reads it (`read_paren_close`): a block comment after it is read to its
+`*/` or to the end of its line, which is the end of the input where an
+unterminated comment is on the last line, so the read never leaves the
+line of the `)`. That read is the one main makes at the same `)`, but in
+the state after a reused name, where main made none. A run of such lines
+parses in linear time: 4,096 lines of `(a) { }` then `var x = 1` take
+7.2 ms, 10.2 ms before; of a name of 60 segments before a closure
+105 ms, 175 ms before; of `(a /*x*/ . $/*.txt/$)` 19.6 ms, 18.8 ms
+before. Where a comment, a line escape or a line break comes after the
+first `.` of a dotted name or between its `)` and the `{`
+(`(a.b /* c */) { }`, `(a. b)` on two lines, `(a.b) /* c */ { }`), and
+where the closure opens the next line (`(a)` then `{ }`, a call of the
+parentheses), the two readings stay, as before.
+
+An empty token after the `(`, decided by reading the name, `)` and `{`
+ahead, removed the fork as well and was dropped: error recovery that
+resumes after the `(` past an `ERROR` lexed it before a later name
+(`x = (a` then `b) { }`), one of two tied recoveries took it and the other
+did not, and the runtime, which keeps the tied version it reaches last,
+reached them in another order in a reparse, in 169 of 240,824 single
+edits that reparse as a parse from scratch before. The two tokens here
+are the `)` and the `.` themselves, which every recovery lexes alike. A
+weight that broke the tie changed ties of the cast with a method that
+parse without an `ERROR` (`String f ()(a.b) { a }` is a method and a
+cast, which half a step down reads as two calls), so the alternative
+weighs as the cast does.
+
+Error recovery changes where the closure does not close. With both
+readings alive, recovery could go back to the state after the
+parentheses as an expression, so `def c = (Runnable) {` then `run()`,
+while the `}` is not typed yet, kept the declaration with `(Runnable)`
+as its value before an `ERROR`; now only the cast is on the stack and
+the input is one `ERROR`, as it is after a cast of a generic or array
+type (`def c = (List<X>) {` then `run()`) before and after; with
+nothing after the `{` both keep the declaration around a closure with a
+missing `}`. The loss can reach the statements after the cast: `foo((T)
+{ x.)` then `int y` and `z = 1` kept the two later statements, which
+are now inside the `ERROR`. This is a limit of the design here, not of
+the fix: a closure that may end at a `}` that the scanner never emits,
+which recovery then inserts, keeps the declaration around the cast with
+no second reading, but it changes recovery in every closure and
+measured 9,209 states against 7,373, so it is left for separate work.
+A look-ahead for the closing `}` would not tell, as in the middle of a
+file the `{` pairs with a later `}`. Of 26,112 inputs made
+by typing one character into, deleting one from, or cutting short the
+closure of such a cast (8 casts, as a statement, a value, a field, an
+argument, a `return` value, in a method's body and in a closure), 23,805
+keep their tree and 2,307 with an `ERROR` recover differently; 2,305 of
+those are the tree that the grammar before gives the same text with the
+cast's type written as an array type, and the other 2 that tree in a
+`source_file`. The statements and members after the cast stay in their
+parent in 75 inputs where they did not, and leave it in 9 where they did
+(`foo((T) { x.)` then `int y`); the `ERROR` nodes cover more bytes in
+916 and fewer in 141, and the root is an `ERROR` in 811 where it was a
+`source_file`, each with a closure that does not close or a string that
+runs through its `}`, and a `source_file` in 53 where it was an `ERROR`.
+The corpus pins the stray `)` and the unclosed closure.
+
+Measured against the grammar before: STATE_COUNT 7,361 to 7,373,
+LARGE_STATE_COUNT unchanged (2,657), two external tokens, two hidden
+rules (`_closure_cast_name_type`, `_closure_cast_qualified_type`), no
+conflict added; `node-types.json` is unchanged. No tree of the corpus, of
+2,242 Groovy, Gradle and Java files or of 6,725,410 generated inputs
+changes where it parses without an `ERROR`, as 4,139,708 of them do
+(parentheses around names with every keyword at each segment, each
+member operator, trivia, generics and arrays, before a closure and other
+tokens, as a statement, a value, an argument, a ternary's arm, a
+`return` value, a lambda's body, a field's initializer in a class, a
+record, an enum, an interface and a trait, in closures and
+interpolations, and after `if`, `switch`, `def f`, `String s` and the
+like; 1,668,000 of them with a keyword, an operator, a literal, a
+comment or a line escape between the `)` and the `{`); 37,066 with an
+`ERROR` recover differently, as above. That is what was compared, not a
+proof: a reading of `) {` that ties with a method or a member elsewhere
+may exist outside it. Over 240,824 single edits of 111 texts with such
+casts, the reparses that differ from a
+parse from scratch went from 316 to 128, and those without an `ERROR`
+from 95 to 1 (`(a)` then `{ }`); none of the 128 is new. Over 222,000
+random sequences of two edits of the same texts they went from 338 to 89
+(82 to 2 without an `ERROR`). 10 of the 89 do not differ before. Each is
+a single edit of a text with an `ERROR` that the first edit left: the
+second edit, away from the cast or a comment's `*/` typed into it,
+reparses to another error recovery than a parse from scratch also when
+the text before it is parsed from scratch, so for such starting texts
+single edits do differ that did not before. The grammar before shows
+the same difference for at least 8 of the 10 once a cast in the text
+that forked is written with an array type, which never forked: the fork kept the
+runtime from reusing the lines after it, and with them the error
+recovery that differs. Over 474,159 single edits of the texts of
+`bindings/rust/tests/incremental_reparse.rs` they went from 115 to 47,
+none of them new.
+
+Single edits of texts that already have an `ERROR` show this more
+often. Over 16,995 single edits of 15 such texts, chosen around the cases
+above, the reparses that differ went from 273 to 548, with 282 edits
+new, each with an `ERROR` from scratch. Both causes are in the runtime,
+not in this grammar. In 56 of the 282, the edited line recovers in two
+readings of equal cost: a parse from scratch merges them and keeps the
+first, and a reparse that reuses the cast's statement whole never merges
+them and keeps the last (`x}.r()` then `(b){}`, with `=` typed after
+`x`). In the other 226, the runtime reuses a node that holds an `ERROR`,
+as it refuses only a node that is one (`y = c ? (*/a) { } : b` then
+`def y = 2`, with `/*` typed before `def`). The fork had made the cast
+fragile, so the grammar before did not reuse it, and it shows the same
+differences where the cast's type is an array type (`(b[]){}`). A
+runtime with both behaviours changed had none of the 282, and no
+grammar change removed them: a second, lower-weighted copy of the
+alternative made the cast fragile again and removed 41, but added
+other two-edit differences and kept the rest.
+`bindings/rust/tests/incremental_reparse.rs` pins the two examples.
 
 ### 6.12 NOT_IN — implementation contract
 
@@ -4210,9 +4391,15 @@ this one: `final` before `def` or `var` (`final def x = 1`,
 `final @A (a, b) = 1`), where `final` is also the modifier of a script's
 field or method (§6.26) and the readings split at the word after it; a
 type body's member after modifiers whose word ends its line
-(`static count` then `A() { }`, §6.21); `(a) { }` and `x = (a.b) { }`,
-the cast of a closure or a call of the parentheses with it; and
-`final String s new Foo()`, where the scanner turns DECLARATION_START
+(`static count` then `A() { }`, §6.21); the cast of a closure or a call
+of the parentheses with it where a comment, a line escape or a line
+break comes after the first `.` of a dotted name or between its `)` and
+the `{` (`(a.b /* c */) { }`, `(a.b) /* c */ { }`; before the first `.`
+it does not matter, `(a /* c */ . b) { }`), which CLOSURE_CAST_DOT does
+not read, and where
+the closure opens the next line (`(a)` then `{ }`, §6.11), where
+`(a) { }`, `(a /* c */) { }` and `x = (a.b) { }` forked as well
+before #144; and `final String s new Foo()`, where the scanner turns DECLARATION_START
 down. `bindings/rust/tests/incremental_reparse.rs` pins the ones it
 excludes from its sweeps.
 
@@ -4229,15 +4416,19 @@ stays, with no `ERROR`. It is the same at v0.6.0; the fuzz seed
 `bindings/rust/tests/incremental_reparse.rs` pins it.
 
 A statement that forks in two readings until a later token decides
-shows it too: `(a) { }` is the cast of the closure or the call of `(a)`
-with it, and the two stay alive past the statement after it. In
-`(a) { }` then `foo { yield / 2 }.bar()` then `(b) { }`, deleting `b`
-leaves `()`, which opens no statement and goes on with the call before
+shows it too: `(a.b /* c */) { }` is the cast of the closure or the call of
+`(a.b)` with it, and the two stay alive past the statement after it. In
+`(a.b /* c */) { }` then `foo { yield / 2 }.bar()` then `(b) { }`, deleting
+`b` leaves `()`, which opens no statement and goes on with the call before
 it; the reparse reuses that call whole at the fork and keeps the call
-reading of `(a) { }`, where a parse from scratch keeps the cast, both
+reading of the first line, where a parse from scratch keeps the cast, both
 with no `ERROR` (`x++ / 2` in the closure does the same; at v0.6.0
-neither text parses without an `ERROR`). The class is a fork that a later line decides, such as
-`(x) { }`, a `return`, `throw` or `assert` before it (§6.2), or a typed
+neither text parses without an `ERROR`). Without the comment only the
+cast takes the scanner's CLOSURE_CAST_DOT (§6.11), as it takes
+CLOSURE_CAST_CLOSE after one name, and the reparse reads the cast too, as
+it did not before #144. The class is a fork that a later line
+decides, such as `(x.y /* c */) { }`, a `return`, `throw` or `assert`
+before it (§6.2), or a typed
 declaration after `final` and `def`, `var` or an annotation, followed by
 a statement that is reused whole
 while both readings are alive; `bindings/rust/tests/incremental_reparse.rs`

@@ -93,6 +93,14 @@ The default branch is **`main`**.
     the `(` opens the next one (§6.18); the reading of a cast whose
     operand is on the later line, kept alive there, made a run of `(x)`
     lines quadratic;
+  - the `)` of parentheses around a name where a `{` comes next on its
+    line, past spaces, tabs, line escapes and block comments only, which
+    only the cast of the closure takes (`(Runnable) { run() }`), and the
+    first `.` of a dotted name there, when names with neither `new` nor
+    `case`, `)` and `{` follow it with only spaces and tabs between
+    them (`(a.b.C) { }`), which only that cast's type takes, so that the
+    cast and the call of the parentheses with the closure do not fork
+    and stay alive past the statement (§6.11, #144);
   - the `<` of a cast type's type arguments where they close, so that
     `x as a.B<c` compares, and of another generic type's where they
     close or run past the read, so that `(i<n)` and `{ it<2 }` compare
@@ -385,6 +393,14 @@ existing public surface.
 A change is a **patch** if it fixes a parsing bug, query bug, or
 binding bug without changing AST shape, query captures, or public
 symbols.
+
+The AST-shape rules above apply to input that parses without an
+`ERROR` or `MISSING` node. Error recovery is not part of the
+compatibility contract: a change that only alters the tree of input
+that already has an `ERROR` or `MISSING` node (where an `ERROR` starts
+or ends, which nodes it holds, whether the root is an `ERROR`) is not
+breaking. It goes under `### Fixed` or `### Changed` and states the
+recovery change and a concrete example.
 
 ### CHANGELOG.md
 

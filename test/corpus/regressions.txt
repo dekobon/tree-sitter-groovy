@@ -753,3 +753,323 @@ final def trait T
     (local_variable_declaration
       type: (type_identifier)
       name: (identifier))))
+
+==================
+dekobon 144 a cast of a closure in statement, assignment, argument and ternary positions
+==================
+
+(a) { }
+var x = 1
+x = (a.b) { it }
+foo((Runnable) { run() })
+y = c ? (a.b.C) { } : b
+
+---
+
+(source_file
+  (expression_statement
+    (parenthesized_type_cast
+      type: (type_identifier)
+      value: (closure)))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (parenthesized_type_cast
+        type: (qualified_type
+          (type_identifier)
+          (type_identifier))
+        value: (closure
+          (expression_statement
+            (identifier))))))
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list
+        (parenthesized_type_cast
+          type: (type_identifier)
+          value: (closure
+            (expression_statement
+              (method_invocation
+                function: (identifier)
+                arguments: (argument_list))))))))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (ternary_expression
+        condition: (identifier)
+        consequence: (parenthesized_type_cast
+          type: (qualified_type
+            (type_identifier)
+            (type_identifier)
+            (type_identifier))
+          value: (closure))
+        alternative: (identifier)))))
+
+==================
+dekobon 144 a dotted name with new or case calls the parentheses with the closure
+==================
+
+(a.new) { }
+(a.case) { }
+(a.new.b) { }
+
+---
+
+(source_file
+  (expression_statement
+    (method_invocation
+      function: (parenthesized_expression
+        (field_access
+          object: (identifier)
+          field: (identifier)))
+      closure: (closure)))
+  (expression_statement
+    (method_invocation
+      function: (parenthesized_expression
+        (field_access
+          object: (identifier)
+          field: (identifier)))
+      closure: (closure)))
+  (expression_statement
+    (method_invocation
+      function: (parenthesized_expression
+        (field_access
+          object: (field_access
+            object: (identifier)
+            field: (identifier))
+          field: (identifier)))
+      closure: (closure))))
+
+==================
+dekobon 144 a keyword that lexes as a name in a cast of a closure
+==================
+
+(this) { }
+(int) { }
+(a.class) { }
+
+---
+
+(source_file
+  (expression_statement
+    (parenthesized_type_cast
+      type: (type_identifier)
+      value: (closure)))
+  (expression_statement
+    (parenthesized_type_cast
+      type: (type_identifier)
+      value: (closure)))
+  (expression_statement
+    (parenthesized_type_cast
+      type: (qualified_type
+        (type_identifier)
+        (type_identifier))
+      value: (closure))))
+
+==================
+dekobon 144 trivia, a call on the line and a line break around a cast of a closure
+==================
+
+(a /* c */) { }
+(a . b) { }
+foo (a) { }
+foo
+(a) { }
+(a)
+{ }
+
+---
+
+(source_file
+  (expression_statement
+    (parenthesized_type_cast
+      type: (type_identifier)
+      (block_comment)
+      value: (closure)))
+  (expression_statement
+    (parenthesized_type_cast
+      type: (qualified_type
+        (type_identifier)
+        (type_identifier))
+      value: (closure)))
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list
+        (identifier))
+      closure: (closure)))
+  (expression_statement
+    (identifier))
+  (expression_statement
+    (parenthesized_type_cast
+      type: (type_identifier)
+      value: (closure)))
+  (expression_statement
+    (method_invocation
+      function: (parenthesized_expression
+        (identifier))
+      closure: (closure))))
+
+==================
+dekobon 144 a call of the parentheses before a closure on the next line, and a comment or spaces around a cast of a closure
+==================
+
+(a)()
+{ }
+(a) /* c */ { }
+(a . b ) { }
+(a.b) /* c */ { }
+
+---
+
+(source_file
+  (expression_statement
+    (method_invocation
+      function: (parenthesized_expression
+        (identifier))
+      arguments: (argument_list)
+      closure: (closure)))
+  (expression_statement
+    (parenthesized_type_cast
+      type: (type_identifier)
+      (block_comment)
+      value: (closure)))
+  (expression_statement
+    (parenthesized_type_cast
+      type: (qualified_type
+        (type_identifier)
+        (type_identifier))
+      value: (closure)))
+  (expression_statement
+    (parenthesized_type_cast
+      type: (qualified_type
+        (type_identifier)
+        (type_identifier))
+      (block_comment)
+      value: (closure))))
+
+==================
+dekobon 144 a word between the parentheses and a brace does not make them a cast of a closure
+==================
+
+x = (p) -> (a) as { }
+{ }
+record R() { def f = (a) as{} }
+
+---
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (lambda_expression
+        parameters: (formal_parameters
+          (formal_parameter
+            name: (identifier)))
+        body: (parenthesized_expression
+          (identifier)))))
+  (command_chain
+    receiver: (identifier)
+    argument: (closure))
+  (block)
+  (record_declaration
+    name: (identifier)
+    components: (record_components)
+    body: (class_body
+      (field_declaration
+        (variable_declarator
+          name: (identifier)
+          value: (parenthesized_expression
+            (identifier))))
+      (compact_constructor_declaration
+        name: (identifier)
+        body: (block)))))
+
+==================
+dekobon 144 a stray parenthesis in the closure of a cast keeps the members after it in their class
+==================
+
+class C {
+def f = (T) { x.)m() }
+int y
+}
+
+---
+
+(source_file
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (field_declaration
+        (variable_declarator
+          name: (identifier)
+          value: (parenthesized_type_cast
+            type: (type_identifier)
+            value: (closure
+              (method_declaration
+                return_type: (qualified_type
+                  (type_identifier)
+                  (ERROR)
+                  (type_identifier))
+                name: (MISSING identifier)
+                parameters: (formal_parameters))))))
+      (field_declaration
+        type: (type_identifier)
+        (variable_declarator
+          name: (identifier))))))
+
+==================
+dekobon 144 a stray parenthesis in the closure of a cast of a dotted name keeps the members after it in their class
+==================
+
+class C {
+def f = (a.b) { x.)m() }
+int y
+}
+
+---
+
+(source_file
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (field_declaration
+        (variable_declarator
+          name: (identifier)
+          value: (parenthesized_type_cast
+            type: (qualified_type
+              (type_identifier)
+              (type_identifier))
+            value: (closure
+              (method_declaration
+                return_type: (qualified_type
+                  (type_identifier)
+                  (ERROR)
+                  (type_identifier))
+                name: (MISSING identifier)
+                parameters: (formal_parameters))))))
+      (field_declaration
+        type: (type_identifier)
+        (variable_declarator
+          name: (identifier))))))
+
+==================
+dekobon 144 an unclosed closure after a cast of a name is one error, as after a cast of a generic type
+==================
+
+def c = (Runnable) {
+run()
+
+---
+
+(ERROR
+  (identifier)
+  (type_identifier)
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list))))

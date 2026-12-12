@@ -21,6 +21,13 @@
 //! that `(i<n)` compares where `(List<String>) x` casts, and at every
 //! comparison without a space before its `<`; the last tests compare the
 //! bytes for nests of generic types and for chains of such comparisons.
+//!
+//! At the first `.` of a dotted name in parentheses the scanner reads the
+//! names to the `)` and the `{` of a closure that the parentheses cast
+//! (`_closure_cast_dot`, §6.11). The read is made once for a name, as the
+//! token is valid only after its first name; valid after each name it would
+//! read the rest of the name from every `.`. The last test compares the
+//! bytes for such a name at two lengths.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -190,4 +197,12 @@ fn nested_generic_types_are_read_a_bounded_number_of_times() {
 #[test]
 fn chained_comparisons_without_spaces_are_read_a_bounded_number_of_times() {
     assert_read_bounded(|n| format!("f({}1)\n", "a<".repeat(n)));
+}
+
+#[test]
+fn a_dotted_closure_cast_type_is_read_a_bounded_number_of_times() {
+    assert_read_bounded(|n| format!("({}C) {{ }}\n", "a.".repeat(n)));
+    assert_read_bounded(|n| format!("x = ({}C) {{ it }}\nvar y = 1\n", "a.".repeat(n)));
+    // A name that the read turns down at its end is read once as well.
+    assert_read_bounded(|n| format!("({}C) + 1\n", "a.".repeat(n)));
 }

@@ -30,7 +30,12 @@
 // line, and RELATIONAL_CLOSE, one before a
 // relational operator that Groovy applies to the parentheses (`(x)
 // instanceof Foo`) or one that ends its line before a line that opens with
-// `(` where no bracket holds both lines, neither of which closes a cast;
+// `(` where no bracket holds both lines, neither of which closes a cast,
+// CLOSURE_CAST_CLOSE, the `)` of parentheses around a name before a `{` on
+// its line, which closes only the cast of the closure
+// (`(Runnable) { run() }`), and CLOSURE_CAST_DOT, the first `.` of a dotted
+// name in such parentheses (`(a.b.C) { }`), which only that cast's type
+// takes;
 // §3.2.2 CAST_TYPE_ARGUMENTS_OPEN, the `<` of a cast
 // type's type arguments where they close, and TYPE_ARGUMENTS_OPEN, that of
 // another generic type's where they close or run past the read; §6.12
@@ -75,6 +80,7 @@
 // COMMAND_NAMED_KEY, CONTEXTUAL_KEY, COMMAND_VALUE_START, COMMAND_PATH_START,
 // COMMAND_STATEMENT_START, SUBSCRIPT_OPEN, STATEMENT_PAREN,
 // ARRAY_VALUE_START, CAST_CLOSE, CAST_WORD_CLOSE, RELATIONAL_CLOSE,
+// CLOSURE_CAST_CLOSE, CLOSURE_CAST_DOT,
 // CAST_TYPE_ARGUMENTS_OPEN, TYPE_ARGUMENTS_OPEN, NOT_IN, LAMBDA_START, BARE_LAMBDA_START,
 // LAMBDA_BODY_END, LAMBDA_BODY_REREAD, MULTI_ASSIGNMENT_COMMA, DECLARATION_START, STATEMENT_BLOCK_END,
 // JUMP_STATEMENT_END, ANNOTATION_TYPE_AT, MULTI_ASSIGNMENT_OPEN,
@@ -169,6 +175,8 @@ enum TokenType {
     ANNOTATION_ARGUMENTS_MAY_FOLLOW,
     NAME_STATEMENT_START,
     METHOD_TYPE_START,
+    CLOSURE_CAST_CLOSE,
+    CLOSURE_CAST_DOT,
     ERROR_SENTINEL,
 };
 
@@ -1842,6 +1850,43 @@ static bool string_closes_on_line(TSLexer *lexer) {
             return true;
         }
     }
+}
+
+// SPECIFICATION.md §6.11 — decides CLOSURE_CAST_DOT, the first `.` of the
+// dotted type in the cast of a closure (`(a.b.C) { run() }`), where the
+// caller has read that `.` after the first name: a name, then any further
+// `.` and name, then `)` and `{`, with only spaces and tabs between them.
+// The grammar reserves `new` and `case` outside a property's name
+// (`reserved.global`), so no type holds either, and `(a.new) { }` calls
+// `(a.new)` with the closure; any other keyword lexes as a name in a type.
+// The read takes no comment, string, line escape or line break: it ends on
+// its line, at the first character that is none of the above, and is made
+// once for a dotted name, as the token is valid only after its first name.
+static bool closure_cast_names_follow(TSLexer *lexer) {
+    do {
+        while (is_inline_space(lexer->lookahead)) {
+            advance(lexer);
+        }
+        if (!is_identifier_start(lexer->lookahead)) {
+            return false;
+        }
+        char name[sizeof "case"];
+        unsigned len = read_word(lexer, name, sizeof name);
+        if (word_is(name, len, "new") || word_is(name, len, "case")) {
+            return false;
+        }
+        while (is_inline_space(lexer->lookahead)) {
+            advance(lexer);
+        }
+    } while (lexer->lookahead == '.' && (advance(lexer), true));
+    if (lexer->lookahead != ')') {
+        return false;
+    }
+    advance(lexer);
+    while (is_inline_space(lexer->lookahead)) {
+        advance(lexer);
+    }
+    return lexer->lookahead == '{';
 }
 
 // SPECIFICATION.md §6.14 — decides that a parenthesis-free call starts
@@ -5017,8 +5062,13 @@ static ClosureCall read_closure_call(TSLexer *lexer, bool no_close_ahead) {
 // because inside `(…)` and `[…]` a line break ends nothing. Spaces,
 // tabs, line escapes and block comments that close on the line may
 // come first. A line comment ends the line, and any other `/` is a
-// division (OPERATOR_CLOSE).
-static ParenClose read_paren_close(TSLexer *lexer) {
+// division (OPERATOR_CLOSE). Sets `brace` to whether a `{` is the first
+// character after them: the read of a word goes on past it
+// (`read_relational_operator`), and the character it stops at may be a `{`
+// after an operand (`(a) as { }`), which opens no closure that the
+// parentheses cast.
+static ParenClose read_paren_close(TSLexer *lexer, bool *brace) {
+    *brace = false;
     lexer->mark_end(lexer);
     for (;;) {
         if (!skip_same_line_space(lexer, false)) {
@@ -5028,6 +5078,7 @@ static ParenClose read_paren_close(TSLexer *lexer) {
             return PLAIN_CLOSE;
         }
         if (lexer->lookahead != '/') {
+            *brace = lexer->lookahead == '{';
             return read_relational_operator(lexer);
         }
         advance(lexer);
@@ -6685,6 +6736,8 @@ void tree_sitter_groovy_external_scanner_deserialize(
 //      (§6.9); a `(` on the line where STATEMENT_PAREN is valid turned down
 //      (§6.18); at a name, COMMAND_NAMED_KEY or CONTEXTUAL_KEY (§6.8,
 //      §6.16).
+//   5a. Past whitespace and line breaks, at a `.` after the first name in
+//      parentheses that may be a cast's, CLOSURE_CAST_DOT (§6.11).
 //   6. Past whitespace and line breaks, at a name: a statement's first name
 //      (`scan_statement_start`: COMMAND_STATEMENT_START, DECLARATION_START,
 //      NAME_STATEMENT_START and the keywords and array type value that name
@@ -6694,7 +6747,8 @@ void tree_sitter_groovy_external_scanner_deserialize(
 //      lambda may start (§6.16); else COMMAND_VALUE_START,
 //      BARE_LAMBDA_START or ARRAY_VALUE_START (`scan_value_start`, which
 //      decides the §6.16 words there).
-//   7. `!in`, NOT_IN (§6.12); `)`, CAST_CLOSE or RELATIONAL_CLOSE (§6.11).
+//   7. `!in`, NOT_IN (§6.12); `)`, CAST_CLOSE, CAST_WORD_CLOSE,
+//      CLOSURE_CAST_CLOSE or RELATIONAL_CLOSE (§6.11).
 //   8. `(`: STATEMENT_PAREN where an expression ends (§6.18), LAMBDA_START
 //      where none does (§6.17), which also reads the extent of §6.18.
 //   9. `}` where STATEMENT_PAREN is valid: the extent of §6.19, no token.
@@ -6979,7 +7033,9 @@ bool tree_sitter_groovy_external_scanner_scan(
         && !valid_symbols[AS_KEYWORD]
         && !valid_symbols[EXCLUDED_METHOD_NAME]
         && !valid_symbols[ANNOTATION_TYPE_AT]
-        && !valid_symbols[MULTI_ASSIGNMENT_OPEN]) {
+        && !valid_symbols[MULTI_ASSIGNMENT_OPEN]
+        && !valid_symbols[CLOSURE_CAST_CLOSE]
+        && !valid_symbols[CLOSURE_CAST_DOT]) {
         return false;
     }
 
@@ -7040,6 +7096,18 @@ bool tree_sitter_groovy_external_scanner_scan(
             return true;
         }
         return modified_names_follow(lexer, no_close_ahead);
+    }
+    // §6.11 — the first `.` of the dotted type in the cast of a closure.
+    // CLOSURE_CAST_DOT is valid only after the first name in parentheses
+    // that may be a cast's, where the same `.` also forks the parser into
+    // a type and a member access; after the token only the type is left.
+    // On `false` the in-grammar lexer reads the `.`.
+    if (valid_symbols[CLOSURE_CAST_DOT] && !valid_symbols[ERROR_SENTINEL]
+        && lexer->lookahead == '.') {
+        advance(lexer);
+        lexer->mark_end(lexer);
+        lexer->result_symbol = CLOSURE_CAST_DOT;
+        return closure_cast_names_follow(lexer);
     }
     // §6.14 — a statement's first name; it decides the keywords and the
     // array type below as well.
@@ -7159,12 +7227,31 @@ bool tree_sitter_groovy_external_scanner_scan(
         lexer->result_symbol = NOT_IN;
         return true;
     }
+    // §6.11 — after the type of a closure's cast, CLOSURE_CAST_CLOSE is
+    // valid and CAST_CLOSE is not: after the dotted type whose first `.`
+    // is CLOSURE_CAST_DOT, and after a name that a reparse reused whole
+    // (`_closure_cast_name_type`), where the `)` is decided as it was
+    // before the name was reduced (below). Anywhere but before a `{` no
+    // rule takes the in-grammar `)` there, and the parser breaks the
+    // reused name down and lexes the `)` again after its last word.
+    if (lexer->lookahead == ')' && valid_symbols[CLOSURE_CAST_CLOSE]
+        && !valid_symbols[CAST_CLOSE] && !valid_symbols[ERROR_SENTINEL]) {
+        advance(lexer);
+        bool brace = false;
+        read_paren_close(lexer, &brace);
+        if (!brace) {
+            return false;
+        }
+        lexer->result_symbol = CLOSURE_CAST_CLOSE;
+        return true;
+    }
     if (lexer->lookahead == ')' && wants_cast_close) {
         // On `false` the runtime rewinds and the in-grammar lexer reads
         // a plain `)`. A cast that closes with one ranks below a
         // parenthesized expression.
         advance(lexer);
-        switch (read_paren_close(lexer)) {
+        bool brace = false;
+        switch (read_paren_close(lexer, &brace)) {
             case PLAIN_CLOSE:
                 // A `)` that ends its line before a line that opens with
                 // `(`, with no bracket around both, closes no cast
@@ -7194,7 +7281,15 @@ bool tree_sitter_groovy_external_scanner_scan(
                     lambda_parameters_follow(lexer, no_close_ahead, &closed,
                                              &in_string);
                 }
-                lexer->result_symbol = CAST_CLOSE;
+                // Before a `{`, where the parentheses hold a name, which
+                // is where CLOSURE_CAST_CLOSE is valid, they are the cast
+                // of the closure (`(Runnable) { run() }`) and no call of
+                // the parentheses with it: only that cast takes the token,
+                // so the two readings never fork (§6.11, #144).
+                lexer->result_symbol =
+                    valid_symbols[CLOSURE_CAST_CLOSE] && brace
+                        ? CLOSURE_CAST_CLOSE
+                        : CAST_CLOSE;
                 return true;
             case NAME_CLOSE:
                 lexer->result_symbol = valid_symbols[CAST_WORD_CLOSE]

@@ -54,6 +54,39 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- A reparse after an edit on the lines after the cast of a closure
+  (`(a) { }`, `x = (a.b) { }`, `foo((Runnable) { run() })`) gave the
+  tree of a parse from scratch only where the edit did not make the
+  statement after it go on: the parser kept the cast and a call of the
+  parentheses with the closure as two readings past the statement. Typing
+  `{ }` on the line after `var x = 1` reparsed as `x = 1` and a block,
+  where a parse from scratch reads the call `1({ })`, and typing
+  `<T> var z` there reparsed the first line as the call of `(a)` with
+  the closure, where a parse from scratch keeps the cast. Only the cast
+  now takes the `)` of parentheses around a name where `{` comes next on
+  its line (`_closure_cast_close`), and the first `.` of a dotted name
+  there when its names, `)` and `{` follow with only spaces and tabs
+  between them (`_closure_cast_dot`, `SPECIFICATION.md` §6.11), so the
+  two readings no longer fork. No tree changed among the inputs without
+  an `ERROR` that were compared (the corpus, 2,242 files and the
+  generated inputs that §6.11 counts); `(a.new) { }` and `(a.case) { }`
+  still call the parentheses, and so do parentheses before a word and a
+  brace (`(a) as { }`). Input with an `ERROR` may recover differently: a
+  closure after such a cast that has a body and does not close
+  (`def c = (Runnable) {` then `run()`, while its `}` is not typed yet)
+  no longer keeps `(Runnable)` as a value before the `ERROR` and is one
+  `ERROR`, as after a cast of a generic or array type, and statements
+  after a cast that is cut short in a call's arguments (`foo((T) { x.)`
+  then `int y`) can end up inside that `ERROR`. A reparse of such
+  input can also differ from a parse from scratch where it did not
+  before (`x}.r()` then `(b){}`, with `=` typed after `x`): the runtime
+  now reuses the cast's statement whole, as it already did after a cast
+  of an array type, and recovers the edited line another way;
+  `incremental_reparse.rs` pins two cases. Both readings stay where a comment, a line
+  escape or a line break comes after the first `.` of a dotted name or
+  between its `)` and the `{` (`(a.b /* c */) { }`,
+  `(a.b) /* c */ { }`), and where the closure opens the next line (`(a)`
+  then `{ }`); `incremental_reparse.rs` pins the first. (#144)
 - A reparse after typing a modifier, an annotation, `def`, `var` or a
   type after `def` or `var` (`def static g() { }`,
   `var @A static y = 2`, `def static final String m() { }`) gave the
