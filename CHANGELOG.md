@@ -118,8 +118,47 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   the time. STATE_COUNT 7291 → 7361, LARGE_STATE_COUNT 2640 → 2657; no
   external token or conflict is added. Forks that remain, after
   `final def`, `final var` or `final @A`, are listed in §6.18. (#133)
+- `record`, `trait` and `sealed` as a declaration's type after
+  annotations or modifiers, or `def` in a type body:
+  `@A record x`, `@A trait[] t`, `@A sealed s` and
+  `class C { private def record x }` declare `x`, `t` and `s` of that
+  type, as Apache's `identifier` takes the words. Where the word may also
+  open a header, the scanner read past it for one and, where none
+  followed, gave up, so the word lexed as a name: `@A record x` was an
+  `ERROR`, and `private def record x` a field named `record` and a field
+  `x` with a `MISSING` name before `}`. The scanner now decides the
+  keyword and the type in one read from the end of the word, and emits
+  the type as `_contextual_type_name`, which spans the word
+  (`SPECIFICATION.md` §6.21); `.`, `<` or `[` after it make a dotted,
+  generic or array type (`@A record.Foo x`, `@A sealed<T> s`). Real
+  headers keep the keyword, also with the clause on the next line and a
+  name that no variable takes (`final record in` then `() { }`); neither a
+  record's components nor a trait's body is read. STATE_COUNT 7643 (from
+  7373), LARGE_STATE_COUNT 2731 (from 2657); one external token is
+  added, no conflict, and `node-types.json` does not change. (#141)
 
 ### Changed
+
+- **BREAKING:** after a statement's `def` the words `record`, `trait` and
+  `sealed` are a declaration's type, and no type declaration follows, as
+  Apache's `typeDeclaration` takes no `def`. `def record x`,
+  `def trait t = 1` and `def sealed x` declare `x` and `t` of that type,
+  where they were the local `def record` (or `def trait`, `def sealed`)
+  and the statement `x` or `t = 1`; `@Field static def record x` and
+  `static def record x` likewise declare a field `x`. `def trait T { }`
+  is the local `def trait` and the call `T { }`, `def record R() { }` the
+  local `def record` and the call `R() { }`, and `def sealed class S { }`
+  the local `def sealed` and the class, where each was a type
+  declaration; so with annotations or modifiers before `def`
+  (`@A def record R() { }`, `public def trait T { }`). Where the header's
+  clause or body is one no statement takes, the tree now has an `ERROR`
+  (`def record R` then `(int in) { }`). In a type body `def` still opens
+  a nested type
+  (`class C { def trait T { } }`), as Apache's `memberDeclaration`
+  allows. A lowercase type after `def`, annotations or modifiers now
+  reads past a block comment as a capitalized one does:
+  `def foo /* c */ bar` declares `bar`, where it was the local `def foo`
+  and the statement `bar`. (#141)
 
 - **BREAKING:** a typed local after `final` ends at a line break where
   the next line does not go on with it, as Groovy ends the statement

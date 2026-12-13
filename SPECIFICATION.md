@@ -1769,6 +1769,9 @@ enum TokenType {
   ANNOTATION_ARGUMENTS_MAY_FOLLOW, // §6.26 — never emitted; valid only right after an annotation's name, where its arguments may follow
   NAME_STATEMENT_START,   // §6.28 — empty; before a statement's first name that ends its line before a literal on the next one
   METHOD_TYPE_START,      // §6.21 — empty; before the return type of a method after `def` and its modifiers, where a name and `(` follow the type
+  CLOSURE_CAST_CLOSE,     // §6.11 — the `)` of parentheses around a name before a `{` on its line, which closes only the cast of the closure
+  CLOSURE_CAST_DOT,       // §6.11 — the first `.` of a dotted name in such parentheses, which only that cast's type takes
+  CONTEXTUAL_TYPE_NAME,   // §6.21 — `record`, `trait` or `sealed` as a declaration's type where its keyword's token is valid too; spans the word
   ERROR_SENTINEL,         // never in a rule; valid only during error recovery
 };
 ```
@@ -2149,6 +2152,12 @@ in-grammar lexer then reads the word as `identifier`.
 The grammar binds the token as `alias($._record_keyword, 'record')`,
 so the anonymous `record` node, `node-types.json`, and the query
 capture `"record" @keyword` are the same as with a literal.
+
+Where a declaration's type may start with no call (after annotations,
+`final`, modifiers, or `def` in a type body), the word may be that type
+as well (`@A record x`), and the same read past the word decides
+RECORD_KEYWORD or CONTEXTUAL_TYPE_NAME (§6.21). After a statement's
+`def` no type's header may start, and the keyword is not valid there.
 
 Known residuals:
 
@@ -2872,7 +2881,10 @@ The grammar binds the tokens as `alias($._trait_keyword, 'trait')` and
 `alias($._sealed_keyword, 'sealed')`, so the anonymous nodes,
 `node-types.json` and the `@keyword` captures are those of the
 literals. `non-sealed` is not an identifier in Apache's grammar and
-stays an in-grammar token.
+stays an in-grammar token. Where a declaration's type may start with no
+call, either word may be that type as well (`@A trait t`,
+`private def sealed s`), and the same read decides the keyword or
+CONTEXTUAL_TYPE_NAME (§6.21).
 
 Groovy's parser takes `sealed` among the other class modifiers in any
 order, and before an annotation, and so does the grammar:
@@ -5214,6 +5226,124 @@ and the two weighted forms 32. A script of 4,096 lines of
 longer fork; 4,096 closures of `{ final String a = 1 -> a }` in 11.5 ms,
 11.2 before; 4,096 nested unclosed `{ final String a =` in 28.7 ms, 26.2
 before; each grows linearly.
+
+#### `record`, `trait` and `sealed` as a declaration's type (#141)
+
+Apache's `identifier` takes RECORD, TRAIT and SEALED, so after `def`, an
+annotation or a modifier each word may be a declaration's type:
+`def record x`, `def trait t = 1`, `def sealed x`, `@A record x` and
+`class C { private def record x }` declare `x` or `t` of that type. The
+words are also the keywords of §6.7 and §6.13, and where a type's header
+may start the scanner decides the keyword from what follows the word.
+DECLARATION_START is empty and before the type, and the keyword's token
+ends after the word, so once the scan has read the word to look for a
+header it cannot emit DECLARATION_START before it. Before #141 the scan
+returned false there; the word lexed as a name, and the declaration lost
+its type: `def record x` was the local `def record` and the statement
+`x`, and `@A record x` an `ERROR`.
+
+The two contexts are told apart first. Apache's `typeDeclaration` takes
+`classOrInterfaceModifiersOpt`, which has no `def`, and its
+`memberDeclaration` takes `modifiersOpt classDeclaration`, whose
+`modifiersOpt` does. A statement's type declarations take
+`_type_modifiers` (modifiers and `default`), and a type body's take
+`_member_type_modifiers` (those and `def` with what follows it) through
+hidden twins aliased to the same nodes (`_member_class_declaration` and
+the rest, `typeDeclarations` in `grammar.js`). After a statement's `def`
+no keyword is then valid, and the word is read as any other name there:
+a lowercase name and a name on its line make a declaration (above).
+
+Where the keyword is valid and a declaration's type may start with no
+call (annotations, `final`, modifiers, or `def` in a type body),
+CONTEXTUAL_TYPE_NAME decides the word:
+
+```text
+Emit CONTEXTUAL_TYPE_NAME, the word itself, where the word is `record`,
+`trait` or `sealed`, its keyword's token is valid, DECLARATION_START is
+valid, COMMAND_STATEMENT_START is not, and a type may start outside a
+`for` init, when, from the end of the word, in one read:
+  - `.`, `<` or `[` straight after it, or `[` after spaces, opens no
+    header: the word is the first name of a dotted, generic or array
+    type, read as after any other name, and then a declared name as
+    DECLARATION_START needs it (`@A record.Foo x`, `@A sealed<T> s`,
+    `@A trait [] t`);
+  - otherwise, past spaces, tabs, line escapes, form feeds, vertical tabs
+    and block comments on the line (a header takes no form feed or
+    vertical tab): after `sealed`, no `@`, no word of §6.13 other than
+    `record` or `trait`, no `record` or `trait` whose header follows
+    (`@A sealed trait T { }`), and no line break or line comment, as a
+    declared name is on its type's line (`@A sealed record = x` declares
+    `record`); after `record` or `trait`, no header clause after the
+    name (§6.7, §6.13: `<` straight after a record's name; or `(` for a
+    record, `{`, `<`, `extends`, `implements` or `permits` for a trait,
+    on the name's line or, past Groovy's trivia, on a later one) before
+    the end of the declaration;
+  - and a declared name that DECLARATION_START would take there, the end
+    of the declaration, a list of names or an initializer after it.
+Emit the keyword instead where its header follows by the same read, and
+nothing where neither does. The clause is looked for before the name is
+turned down as no variable's, so a header named `in` keeps the keyword
+(`final record in` then `() { }`). Neither a record's components nor a
+trait's body is read. Not emitted during error recovery.
+```
+
+The grammar takes the token in `_opened_type`, which is
+`_declaration_start` and `_type`, or `_contextual_type`, and which each
+form that took `_declaration_start` before a type takes: the local's three
+forms, the field's after `def` or `var`, and the script field's after
+`def` or `var`. `_contextual_type` makes the token a `type_identifier`,
+and with its dimensions, type arguments or nested names an `array_type`,
+`generic_type` or `qualified_type`, the nodes `_type` makes, so
+`node-types.json` does not change. One hidden rule for the five forms
+costs 122 states fewer than a copy in each.
+
+A lowercase type before a block comment reads past it where any name may
+be a type, as a capitalized one does (`def foo /* c */ bar`,
+`@A foo /* c */ bar`), so the words and other names read alike there; the
+read was taken only after a capitalized or a primitive type name.
+
+Trees that change for input that parsed without an `ERROR`:
+
+- The declarations above after `def`, alone or after annotations,
+  `final` or modifiers, in a script, a block, a closure and a type body
+  (`def record x`, `def trait t = 1`, `def sealed x`, `@A def record x`,
+  `static def record x`, `class C { private def record x }`), and with
+  any type after `def` before a block comment (`def foo /* c */ bar`):
+  each was the name or a field named by the word and the declared name
+  as a statement of its own or a second field.
+- A statement's `def` before a type's header, also after annotations or
+  modifiers: `def trait T { }` is the local `def trait` and the call
+  `T { }`, `def record R() { }` the local `def record` and the call
+  `R() { }`, `def sealed class S { }` the local `def sealed` and the
+  class, `public def trait T { }` a script's field and the call; each was
+  a type declaration. In a type body they stay type declarations
+  (`class C { def trait T { } }`). The local and the call are this
+  grammar's reading by the rules above, not one checked against Groovy,
+  which takes no lowercase return type either (`def x m()`). Where the
+  header's clause or body is one no statement takes, the tree now has an
+  `ERROR` (`def record R` then `(int in) { }`,
+  `def trait T { String "m"() { } }`).
+
+`final def record r` then `(1)`, `final def trait t` then
+`{ println 1 }` and `final def trait t` then `{ String a -> a }` keep the
+local and the next statement as before. On `main` they read so only
+because the parser kept the local's reading after `final def`, where no
+keyword was valid, beside the modifiers' reading; with the statement's
+types taking no `def`, no reading after `def` takes a header.
+
+Measured against the grammar before: STATE_COUNT 7,373 to 7,643,
+LARGE_STATE_COUNT 2,657 to 2,731, one external token and no conflict
+added. Without `_contextual_type` the grammar has 7,635 states, so the
+twins of the six type declarations cost 262 and the token's rules 8. All
+1,760 corpus tests passed unchanged. Of 3,240 inputs that place 30
+headers after 12 prefixes in 9 contexts, the 345 whose trees change are
+each a statement-level `def` before a header, 164 of them from a tree
+without an `ERROR` to one with it; no header after annotations, `final`
+or modifiers, or in a type body, changes. Over 8,813 single edits of 22
+texts and 28,130 sequences of two edits of 6 texts, every reparse equals
+a parse from scratch. 4,096 lines of `final record r` then `($/*.txt/$)` parse in 47.6
+ms, 47.8 before; of `@A record /* c */ x` in 12.0 ms, 28.9 before, as
+they no longer recover from an `ERROR`; each grows linearly.
 
 ### 6.22 STATEMENT_BLOCK_END — implementation contract
 

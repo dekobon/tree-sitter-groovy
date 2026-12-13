@@ -132,6 +132,18 @@ The default branch is **`main`**.
     body's method head, another before a return type that a method's
     name and `(` follow, past a line break too (`def static String m()`,
     §6.21);
+  - `record`, `trait` or `sealed` as a declaration's type
+    (`_contextual_type_name`, the word itself), where its keyword's token
+    is valid and a declaration's type may start with no call (after
+    annotations, `final`, modifiers, or `def` in a type body), decided
+    with the keyword in one read from the end of the word: the keyword
+    where its header follows, without reading a record's components or a
+    trait's body, and the type where a declared name follows as after any
+    other type (`@A record x`, `class C { private def trait t = 1 }`),
+    with `.`, `<` or `[` after it opening a dotted, generic or array type
+    (§6.21, #141). A statement's `def` takes no type declaration (Apache's
+    `typeDeclaration`), so after it the keywords are not valid and the
+    word is read as any other name (`def record x`);
   - an empty token after `return`, `break` or `continue` where a line
     break follows on the keyword's line, which ends the statement there,
     as Groovy takes the value or the label only on that line (§6.23);

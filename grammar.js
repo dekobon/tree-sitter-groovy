@@ -425,20 +425,152 @@ function memberDeclarations($, constructor) {
 }
 
 /**
- * The type declarations that may be nested in a type body.
+ * The type declarations that may be nested in a type body: hidden twins of
+ * the statement's rules whose modifiers take `def`
+ * (`_member_type_modifiers`), each aliased to the declaration's node.
  *
  * @param {GrammarSymbols<string>} $ Grammar reference symbols.
- * @returns {RuleOrLiteral[]} The declaration rules, in a fixed order.
+ * @returns {AliasRule[]} The declaration rules, in a fixed order.
  */
 function typeDeclarations($) {
   return [
-    $.enum_declaration,
-    $.class_declaration,
-    $.interface_declaration,
-    $.trait_declaration,
-    $.record_declaration,
-    $.annotation_type_declaration,
+    alias($._member_enum_declaration, $.enum_declaration),
+    alias($._member_class_declaration, $.class_declaration),
+    alias($._member_interface_declaration, $.interface_declaration),
+    alias($._member_trait_declaration, $.trait_declaration),
+    alias($._member_record_declaration, $.record_declaration),
+    alias($._member_annotation_type_declaration, $.annotation_type_declaration),
   ];
+}
+
+/**
+ * A class declaration with optional Groovy 4 sealed modifier and
+ * `permits` clause. A statement and a type body pass their own modifiers
+ * (`_type_modifiers`, `_member_type_modifiers`), and so do the five
+ * functions after this one.
+ *
+ * @param {GrammarSymbols<string>} $ Grammar reference symbols.
+ * @param {RuleOrLiteral} modifiers The modifiers before the declaration.
+ * @returns {SeqRule} The declaration rule body.
+ */
+function classDeclaration($, modifiers) {
+  return seq(
+    repeat($.annotation),
+    optional(modifiers),
+    sealedModifier($),
+    'class',
+    field('name', $.identifier),
+    optional(field('type_parameters', $.type_parameters)),
+    optional($.superclass),
+    optional($.super_interfaces),
+    optional($.permits_clause),
+    field('body', $.class_body),
+  );
+}
+
+/**
+ * A trait declaration. The keyword comes from the scanner, which emits it
+ * only when a trait header follows (SPECIFICATION.md §6.13), so
+ * `private String trait` is a field.
+ *
+ * @param {GrammarSymbols<string>} $ Grammar reference symbols.
+ * @param {RuleOrLiteral} modifiers The modifiers before the declaration.
+ * @returns {SeqRule} The declaration rule body.
+ */
+function traitDeclaration($, modifiers) {
+  return seq(
+    repeat($.annotation),
+    optional(modifiers),
+    sealedModifier($),
+    alias($._trait_keyword, 'trait'),
+    field('name', $.identifier),
+    optional(field('type_parameters', $.type_parameters)),
+    optional($.extends_interfaces),
+    optional($.super_interfaces),
+    optional($.permits_clause),
+    field('body', $.class_body),
+  );
+}
+
+/**
+ * An interface declaration.
+ *
+ * @param {GrammarSymbols<string>} $ Grammar reference symbols.
+ * @param {RuleOrLiteral} modifiers The modifiers before the declaration.
+ * @returns {SeqRule} The declaration rule body.
+ */
+function interfaceDeclaration($, modifiers) {
+  return seq(
+    repeat($.annotation),
+    optional(modifiers),
+    sealedModifier($),
+    'interface',
+    field('name', $.identifier),
+    optional(field('type_parameters', $.type_parameters)),
+    optional($.extends_interfaces),
+    optional($.permits_clause),
+    field('body', $.class_body),
+  );
+}
+
+/**
+ * An annotation type declaration (`@interface Foo { … }`); see
+ * `annotation_type_declaration`.
+ *
+ * @param {GrammarSymbols<string>} $ Grammar reference symbols.
+ * @param {RuleOrLiteral} modifiers The modifiers before the declaration.
+ * @returns {SeqRule} The declaration rule body.
+ */
+function annotationTypeDeclaration($, modifiers) {
+  return seq(
+    repeat($.annotation),
+    optional(modifiers),
+    alias($._annotation_type_at, '@'),
+    'interface',
+    field('name', $.identifier),
+    field('body', alias($._annotation_type_body, $.class_body)),
+  );
+}
+
+/**
+ * An enum declaration; see `enum_declaration`.
+ *
+ * @param {GrammarSymbols<string>} $ Grammar reference symbols.
+ * @param {RuleOrLiteral} modifiers The modifiers before the declaration.
+ * @returns {SeqRule} The declaration rule body.
+ */
+function enumDeclaration($, modifiers) {
+  return seq(
+    repeat($.annotation),
+    optional(modifiers),
+    'enum',
+    field('name', $.identifier),
+    optional($.super_interfaces),
+    field('body', $.enum_body),
+    // §6.2 — after the body rather than after its `}`, which took 48 more
+    // states: the body has four shapes, and each would end with the token.
+    optional($._slash_divides),
+  );
+}
+
+/**
+ * A record declaration; see `record_declaration` for the weight.
+ *
+ * @param {GrammarSymbols<string>} $ Grammar reference symbols.
+ * @param {RuleOrLiteral} modifiers The modifiers before the declaration.
+ * @returns {PrecDynamicRule} The declaration rule body.
+ */
+function recordDeclaration($, modifiers) {
+  return weighted(1, prec.right(seq(
+    repeat($.annotation),
+    optional(modifiers),
+    alias($._record_keyword, 'record'),
+    field('name', $.identifier),
+    optional(field('type_parameters', $.type_parameters)),
+    field('components', $.record_components),
+    optional($.super_interfaces),
+    optional(field('body', alias($._record_body, $.class_body))),
+  )));
 }
 
 /**
@@ -1338,6 +1470,13 @@ module.exports = grammar({
     // parentheses (`(a.b.C) { }`), which only that cast's type takes.
     $._closure_cast_close,
     $._closure_cast_dot,
+    // §6.21 — `record`, `trait` or `sealed` as the type of a declaration
+    // where the same word may open a type's header (`@A record x`,
+    // `final trait t = 1`, `private def sealed s`), emitted where no header
+    // follows and a declared name does. It spans the word: the scanner
+    // reads past the word to tell the two apart, and the keyword's token
+    // ends after the word, so no empty token before it can be emitted then.
+    $._contextual_type_name,
     // Never referenced by a rule: valid only during error recovery, when
     // the scanner must not emit context-sensitive tokens.
     $._error_sentinel,
@@ -2039,51 +2178,19 @@ module.exports = grammar({
       field('body', $.block),
     ),
 
-    // §4 — class / trait / interface declarations. v1 supports the
-    // shape `[keyword] Name { body }`. extends, implements, generics,
-    // modifiers, and sealed / permits clauses land in later
-    // iterations. trait closes the dekobon #247 trait row.
-    // §4 — class declaration with optional Groovy 4 sealed modifier
-    // and `permits` clause.
-    class_declaration: $ => seq(
-      repeat($.annotation),
-      optional($._type_modifiers),
-      sealedModifier($),
-      'class',
-      field('name', $.identifier),
-      optional(field('type_parameters', $.type_parameters)),
-      optional($.superclass),
-      optional($.super_interfaces),
-      optional($.permits_clause),
-      field('body', $.class_body),
-    ),
+    // §4 — class / trait / interface declarations. trait closes the
+    // dekobon #247 trait row. A statement takes these rules and a type
+    // body their `_member_` twins (`typeDeclarations`), which differ only
+    // in the modifiers: a nested type may follow `def`, a statement's may
+    // not (`_member_type_modifiers`).
+    class_declaration: $ => classDeclaration($, $._type_modifiers),
+    _member_class_declaration: $ => classDeclaration($, $._member_type_modifiers),
 
-    // §6.13 — the keyword comes from the scanner, which emits it only
-    // when a trait header follows, so `private String trait` is a field.
-    trait_declaration: $ => seq(
-      repeat($.annotation),
-      optional($._type_modifiers),
-      sealedModifier($),
-      alias($._trait_keyword, 'trait'),
-      field('name', $.identifier),
-      optional(field('type_parameters', $.type_parameters)),
-      optional($.extends_interfaces),
-      optional($.super_interfaces),
-      optional($.permits_clause),
-      field('body', $.class_body),
-    ),
+    trait_declaration: $ => traitDeclaration($, $._type_modifiers),
+    _member_trait_declaration: $ => traitDeclaration($, $._member_type_modifiers),
 
-    interface_declaration: $ => seq(
-      repeat($.annotation),
-      optional($._type_modifiers),
-      sealedModifier($),
-      'interface',
-      field('name', $.identifier),
-      optional(field('type_parameters', $.type_parameters)),
-      optional($.extends_interfaces),
-      optional($.permits_clause),
-      field('body', $.class_body),
-    ),
+    interface_declaration: $ => interfaceDeclaration($, $._type_modifiers),
+    _member_interface_declaration: $ => interfaceDeclaration($, $._member_type_modifiers),
 
     // §4 / §5.14 — generic type parameter list on a class /
     // interface / trait / method declaration. The `<` is
@@ -2145,19 +2252,28 @@ module.exports = grammar({
       'strictfp',
     ),
 
-    // The modifiers of a type declaration, `default` among them
-    // (divergence 20). A hidden rule rather than `repeat($._modifier)`
-    // in each declaration: the modifiers reduce to it at the
-    // declaration keyword, so the header after it has one production
-    // whether or not `default` is there.
-    // Apache's `memberDeclaration` takes `modifiersOpt classDeclaration`,
-    // and `modifiersOpt` takes `def`, so a nested type may follow `def`
-    // and its modifiers (`def static class Inner { }`). Groovy's
-    // `typeDeclaration` takes no `def`, and here a type at the top level
-    // takes it all the same.
+    // The modifiers of a type declaration that is a statement, `default`
+    // among them (divergence 20): Apache's `typeDeclaration` takes
+    // `classOrInterfaceModifiersOpt`, which has no `def`. A hidden rule
+    // rather than `repeat($._modifier)` in each declaration: the
+    // modifiers reduce to it at the declaration keyword, so the header
+    // after it has one production whether or not `default` is there.
+    //
+    // After a statement's `def` no type's header may start, so `record`,
+    // `trait` and `sealed` there are a declaration's type
+    // (`def record x`, §6.21), and `def trait T { }` is the local
+    // `def trait` and the call `T { }`.
     _type_modifiers: $ => choice(
       $._modifiers,
       $._default_modifiers,
+    ),
+
+    // The modifiers of a nested type: Apache's `memberDeclaration` takes
+    // `modifiersOpt classDeclaration`, and `modifiersOpt` takes `def`, so
+    // a nested type may follow `def` and its modifiers
+    // (`def static class Inner { }`).
+    _member_type_modifiers: $ => choice(
+      $._type_modifiers,
       seq(optional($._modifiers), $._def_modifier),
     ),
 
@@ -2212,7 +2328,7 @@ module.exports = grammar({
     // `def` takes it too, or the two conflict at `def`. A method's head
     // takes type parameters and a return type after it
     // (`defMethodModifier`), and a nested type's modifiers take it
-    // (`_type_modifiers`).
+    // (`_member_type_modifiers`).
     _def_modifier: $ => seq('def', optional($._declaration_modifiers)),
 
     // A method's head from `def` to its name when type parameters or a
@@ -2247,14 +2363,9 @@ module.exports = grammar({
     // `interface` is a hard reserved keyword (§5.2) so the
     // alternative parse `annotation` (which needs identifier)
     // cannot fire here.
-    annotation_type_declaration: $ => seq(
-      repeat($.annotation),
-      optional($._type_modifiers),
-      alias($._annotation_type_at, '@'),
-      'interface',
-      field('name', $.identifier),
-      field('body', alias($._annotation_type_body, $.class_body)),
-    ),
+    annotation_type_declaration: $ => annotationTypeDeclaration($, $._type_modifiers),
+    _member_annotation_type_declaration: $ =>
+      annotationTypeDeclaration($, $._member_type_modifiers),
 
     // The member list of `class_body` plus an element with a default.
     // Groovy accepts `default` after the `()` of any abstract method,
@@ -2420,11 +2531,13 @@ module.exports = grammar({
         // type as it opens a typed local's (§6.21), so `def x` keeps its
         // name without a fork at every `def`. `var` is a modifier as well
         // (Apache's `modifier`), which the scanner emits before a name.
+        // After `def` a nested type's header may start as well, so there
+        // `record`, `trait` and `sealed` are the type only as the scanner's
+        // `_contextual_type_name` (`_opened_type`).
         choice(
           choice($._def_modifier, $._var_modifier),
           field('type', $._type),
-          seq(choice($._def_modifier, $._var_modifier), $._declaration_start,
-            field('type', $._type)),
+          seq(choice($._def_modifier, $._var_modifier), $._opened_type),
         ),
         $.variable_declarator,
         repeat(seq(',', $.variable_declarator)),
@@ -2476,8 +2589,7 @@ module.exports = grammar({
       return choice(
         weighted(SCRIPT_FIELD_WEIGHT, seq(
           head,
-          optional(seq(keyword, $._declaration_start)),
-          field('type', $._type),
+          choice(seq(keyword, $._opened_type), field('type', $._type)),
           $.variable_declarator,
           repeat(seq(',', $.variable_declarator)),
         )),
@@ -2681,17 +2793,8 @@ module.exports = grammar({
     // that is not inlined, adds a symbol and renumbers every id after it
     // — the alias kinds `named_argument`, `quoted_identifier` and
     // `type_identifier` included — which a patch release must not do.
-    enum_declaration: $ => seq(
-      repeat($.annotation),
-      optional($._type_modifiers),
-      'enum',
-      field('name', $.identifier),
-      optional($.super_interfaces),
-      field('body', $.enum_body),
-      // §6.2 — after the body rather than after its `}`, which took 48 more
-      // states: the body has four shapes, and each would end with the token.
-      optional($._slash_divides),
-    ),
+    enum_declaration: $ => enumDeclaration($, $._type_modifiers),
+    _member_enum_declaration: $ => enumDeclaration($, $._member_type_modifiers),
 
     enum_body: $ => seq(
       '{',
@@ -2764,16 +2867,8 @@ module.exports = grammar({
     // which tree wins depends on tree shape, and a comment between
     // the two lines flipped it. Favouring the record declaration is
     // right whenever both parse.
-    record_declaration: $ => weighted(1, prec.right(seq(
-      repeat($.annotation),
-      optional($._type_modifiers),
-      alias($._record_keyword, 'record'),
-      field('name', $.identifier),
-      optional(field('type_parameters', $.type_parameters)),
-      field('components', $.record_components),
-      optional($.super_interfaces),
-      optional(field('body', alias($._record_body, $.class_body))),
-    ))),
+    record_declaration: $ => recordDeclaration($, $._type_modifiers),
+    _member_record_declaration: $ => recordDeclaration($, $._member_type_modifiers),
 
     // The member list of `class_body` plus a compact constructor, which
     // no other body takes. A type nested in a record keeps its own body
@@ -2794,11 +2889,11 @@ module.exports = grammar({
 
     // A type nested in a record, weighted above the split of its header
     // into fields and a compact constructor (RECORD_TYPE_MEMBER_WEIGHT).
-    // Each type is aliased to itself because the generator drops the
-    // reduction of a hidden rule with one unaliased child, and the
-    // weight with it.
+    // Each type is aliased (`typeDeclarations`) because the generator
+    // drops the reduction of a hidden rule with one unaliased child, and
+    // the weight with it.
     _record_type_member: $ => weighted(RECORD_TYPE_MEMBER_WEIGHT, choice(
-      ...typeDeclarations($).map(type => alias(type, type)),
+      ...typeDeclarations($),
     )),
 
     // §4 — a record's compact canonical constructor, Apache's
@@ -2998,23 +3093,20 @@ module.exports = grammar({
       seq(
         repeat($.annotation),
         optional(seq(optional(finalModifier($)), choice($._def_modifier, $._var_modifier))),
-        $._declaration_start,
-        field('type', $._type),
+        $._opened_type,
         $._typed_declarator,
         repeat(seq(',', $._typed_declarator)),
       ),
       weighted(2, seq(
         repeat($.annotation),
         finalModifier($),
-        $._declaration_start,
-        field('type', $._type),
+        $._opened_type,
         field('name', $.identifier),
       )),
       weighted(TYPED_LOCAL_WEIGHT, seq(
         repeat($.annotation),
         finalModifier($),
-        $._declaration_start,
-        field('type', $._type),
+        $._opened_type,
         choice(
           seq($._initialized_declarator, repeat(seq(',', $._typed_declarator))),
           seq(field('name', $.identifier), repeat1(seq(',', $._typed_declarator))),
@@ -3971,6 +4063,50 @@ module.exports = grammar({
     )),
 
     array_type: $ => prec(PREC.ARRAY_TYPE, seq($._type, alias($._subscript_open, '['), ']')),
+
+    // §6.21 — the type of a declaration that the scanner opens with
+    // `_declaration_start`, or `record`, `trait` or `sealed` as that type,
+    // which the scanner reads as `_contextual_type_name` where the word may
+    // also open a type's header: it reads past the word to tell the two
+    // apart, so its token cannot be empty and before it. One hidden rule for
+    // the local's three forms, the field's and the script field's: inlined
+    // in each, the five copies cost 122 states more.
+    _opened_type: $ => choice(
+      seq($._declaration_start, field('type', $._type)),
+      field('type', $._contextual_type),
+    ),
+
+    // §6.21 — the type of a declaration that `_opened_type` takes from
+    // `_contextual_type_name`: `record`, `trait` or `sealed`, with the
+    // dimensions, type arguments and nested names that the scanner read
+    // past before it emitted the token (`@A record[] x`,
+    // `final trait<T> t`, `@A sealed.Foo s`). The nodes are those of
+    // `_type`, so the tree is the one of any other type.
+    _contextual_type: $ => choice(
+      alias($._contextual_type_name, $.type_identifier),
+      alias($._contextual_array_type, $.array_type),
+      alias($._contextual_generic_type, $.generic_type),
+      alias($._contextual_qualified_type, $.qualified_type),
+    ),
+
+    _contextual_array_type: $ => prec(PREC.ARRAY_TYPE, seq(
+      $._contextual_type,
+      alias($._subscript_open, '['),
+      ']',
+    )),
+
+    _contextual_generic_type: $ => prec.right(PREC.ARRAY_TYPE, seq(
+      field('base', choice(
+        alias($._contextual_type_name, $.type_identifier),
+        alias($._contextual_qualified_type, $.qualified_type),
+      )),
+      field('arguments', $.type_arguments),
+    )),
+
+    _contextual_qualified_type: $ => prec.left(seq(
+      alias($._contextual_type_name, $.type_identifier),
+      repeat1(seq('.', alias($.identifier, $.type_identifier))),
+    )),
 
     // §6.15 — an array type as a value (`String[].class`, `int[]::new`,
     // `@A(String[])`), which Groovy reads as a class (Apache's `primary`

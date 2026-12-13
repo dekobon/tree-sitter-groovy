@@ -173,6 +173,30 @@ trait = sealed
 // <- variable
 //      ^ variable
 
+// #141: the words as a declaration's type after `def`, an annotation or a
+// modifier, and as the keyword of a header after the same words.
+def record x
+//  ^ type
+@A trait t
+//  ^ type
+@A trait T { }
+//  ^ keyword
+final sealed s = true
+//     ^ type
+final record R(int a) { }
+//     ^ keyword
+
+class Gear {
+    private def sealed s
+    //          ^ type
+    private def record r
+    //          ^ type
+    private def record Inner(int x) { }
+    //          ^ keyword
+    def sealed class Rank { }
+    //  ^ keyword
+}
+
 synchronized (lock) { }
 // <- keyword
 
