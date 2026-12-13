@@ -10,7 +10,9 @@
 //! `NAME_STATEMENT_START` is valid exactly where `COMMAND_STATEMENT_START`
 //! is, but right after a jump keyword. The third checks that
 //! `CLOSURE_CAST_DOT` is valid only after the first name of a cast's type,
-//! where `CLOSURE_CAST_CLOSE` is valid as well.
+//! where `CLOSURE_CAST_CLOSE` is valid as well. The fourth checks that
+//! `CONTEXTUAL_TYPE_NAME` is valid wherever `record`, `trait` or `sealed`
+//! may open a header and also be a declaration's type (§6.21).
 
 use std::path::PathBuf;
 
@@ -139,5 +141,52 @@ fn closure_cast_dot_is_valid_only_where_closure_cast_close_is() {
         missing.is_empty(),
         "external scanner states with _closure_cast_dot and no \
          _closure_cast_close: {missing:?}",
+    );
+}
+
+/// §6.21 — where `record`, `trait` or `sealed` may open a header and a
+/// declaration's type may start with no call (`_declaration_start` valid and
+/// `_command_statement_start` not: after annotations, `final`, modifiers, or
+/// `def` in a type body), the scanner reads the word past its end to tell
+/// the two apart, and the type is `_contextual_type_name`, as an empty
+/// token before the word cannot be emitted once it is read. A state with the
+/// keyword's token and not that one would make the word the declared name
+/// again (`@A record x` an `ERROR`, `class C { private def record x }` a
+/// field named `record`, #141). The scanner decides the token only where it
+/// decides `_declaration_start`, so a state with the first and not the
+/// second would never emit it.
+#[test]
+fn contextual_type_name_is_valid_where_a_header_keyword_may_be_a_declarations_type() {
+    let parser = read_repo_file("src/parser.c");
+    let states = external_scanner_states(&parser);
+    let header_keyword = |entry: &str| {
+        is_valid(entry, "record_keyword")
+            || is_valid(entry, "trait_keyword")
+            || is_valid(entry, "sealed_keyword")
+    };
+    let declaration_type = |entry: &str| {
+        is_valid(entry, "declaration_start") && !is_valid(entry, "command_statement_start")
+    };
+    assert!(
+        !states_where(&states, |entry| header_keyword(entry)
+            && declaration_type(entry))
+        .is_empty(),
+        "no state where a header keyword and a declaration's type may both start",
+    );
+    let missing = states_where(&states, |entry| {
+        header_keyword(entry) && declaration_type(entry) && !is_valid(entry, "contextual_type_name")
+    });
+    assert!(
+        missing.is_empty(),
+        "external scanner states with a header keyword and _declaration_start, no \
+         _command_statement_start and no _contextual_type_name: {missing:?}",
+    );
+    let without_declaration = states_where(&states, |entry| {
+        is_valid(entry, "contextual_type_name") && !is_valid(entry, "declaration_start")
+    });
+    assert!(
+        without_declaration.is_empty(),
+        "external scanner states with _contextual_type_name and no _declaration_start: \
+         {without_declaration:?}",
     );
 }

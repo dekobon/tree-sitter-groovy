@@ -54,10 +54,12 @@
 // STATEMENT_BLOCK_END, an empty token after the `}` of a block that opens a
 // statement, decided as LAMBDA_BODY_END is where a statement may follow;
 // §6.23 JUMP_STATEMENT_END, an empty token after `return`, `break` or
-// `continue` where a line break follows on the keyword's line; and §6.28
+// `continue` where a line break follows on the keyword's line; §6.28
 // NAME_STATEMENT_START, an empty token before a statement's first name that
 // ends its line before a literal on the next one, which makes the name the
-// whole statement.
+// whole statement; and §6.21 CONTEXTUAL_TYPE_NAME, the word `record`,
+// `trait` or `sealed` as a declaration's type where its keyword's token is
+// valid too (`@A record x`), decided with the keyword in one read.
 // UNTERMINATED_COMMENT (§6.6) is an empty token at the
 // first `/*` that has no `*/`, and carries the scanner's state; §6.19
 // emits it after such a `}` as well, and §6.23 after `return`, `break` or
@@ -84,8 +86,8 @@
 // CAST_TYPE_ARGUMENTS_OPEN, TYPE_ARGUMENTS_OPEN, NOT_IN, LAMBDA_START, BARE_LAMBDA_START,
 // LAMBDA_BODY_END, LAMBDA_BODY_REREAD, MULTI_ASSIGNMENT_COMMA, DECLARATION_START, STATEMENT_BLOCK_END,
 // JUMP_STATEMENT_END, ANNOTATION_TYPE_AT, MULTI_ASSIGNMENT_OPEN,
-// COMMAND_KEY_VALUE_START, NAME_STATEMENT_START and the STRING_BODY check are
-// suppressed. The keywords `record`, `trait`, `sealed`, `var`, `yield`, `in`
+// COMMAND_KEY_VALUE_START, NAME_STATEMENT_START, CONTEXTUAL_TYPE_NAME and the
+// STRING_BODY check are suppressed. The keywords `record`, `trait`, `sealed`, `var`, `yield`, `in`
 // and `as` are still decided there, by the same look-aheads, as are the
 // comments, UNTERMINATED_COMMENT and SLASHY_STRING_START. The order in which the scan
 // function tries the decisions is described above it.
@@ -177,6 +179,7 @@ enum TokenType {
     METHOD_TYPE_START,
     CLOSURE_CAST_CLOSE,
     CLOSURE_CAST_DOT,
+    CONTEXTUAL_TYPE_NAME,
     ERROR_SENTINEL,
 };
 
@@ -2226,6 +2229,57 @@ static bool scan_header_name(TSLexer *lexer, bool no_close_ahead) {
     return !read_dollar_slashy_open(lexer);
 }
 
+// The header whose clause may follow the name after `record` or `trait`
+// (`header_clause_at`), and that may follow a declaration's first name
+// where the type is one of the words (`declaration_end_follows`, §6.21).
+typedef enum {
+    NO_HEADER,
+    RECORD_HEADER,
+    TRAIT_HEADER,
+    SEALED_RECORD_HEADER,
+    SEALED_TRAIT_HEADER,
+} HeaderClause;
+
+// SPECIFICATION.md §6.7, §6.13 — at the first token after the name of a
+// record's or a trait's header and the trivia after it: whether the
+// header's clause starts there, as `scan_record_header` and
+// `scan_trait_header` take it: `(` for a record; `{`, `<` or the word
+// `extends`, `implements` or `permits` for a trait. When `word` and `len`
+// are not NULL, a trait's word is read into `word`, of `size` characters,
+// and `*len` set to its length (0 where no word is read). Neither a
+// record's components nor a trait's body are read.
+static bool header_clause_at(
+    TSLexer *lexer,
+    HeaderClause clause,
+    char *word,
+    unsigned size,
+    unsigned *len
+) {
+    if (len != NULL) {
+        *len = 0;
+    }
+    int32_t c = lexer->lookahead;
+    if (clause == RECORD_HEADER) {
+        return c == '(';
+    }
+    if (c == '{' || c == '<') {
+        return true;
+    }
+    if (c == '$' || !is_identifier_start(c)) {
+        return false;
+    }
+    char local[sizeof "implements"];
+    char *buf = word != NULL ? word : local;
+    unsigned buf_size = word != NULL ? size : sizeof local;
+    unsigned word_len = read_word(lexer, buf, buf_size);
+    if (len != NULL) {
+        *len = word_len;
+    }
+    return word_is(buf, word_len, "extends")
+        || word_is(buf, word_len, "implements")
+        || word_is(buf, word_len, "permits");
+}
+
 // SPECIFICATION.md §6.7 — `record` is a keyword only at the start of
 // a record header: `record`, a name on the same line, then `(` with
 // Groovy's lexer trivia allowed in between, or `<` straight after the
@@ -2251,7 +2305,7 @@ static bool scan_record_header(TSLexer *lexer, bool no_close_ahead) {
     if (!skip_header_trivia(lexer, true, no_close_ahead, NULL, NULL)) {
         return false;
     }
-    return lexer->lookahead == '(';
+    return header_clause_at(lexer, RECORD_HEADER, NULL, 0, NULL);
 }
 
 // SPECIFICATION.md §6.13 — `trait` is a keyword only at the start of a
@@ -2270,13 +2324,7 @@ static bool scan_trait_header(TSLexer *lexer, bool no_close_ahead) {
     if (!skip_header_trivia(lexer, true, no_close_ahead, NULL, NULL)) {
         return false;
     }
-    if (lexer->lookahead == '{' || lexer->lookahead == '<') {
-        return true;
-    }
-    char word[sizeof "implements"];
-    unsigned len = read_word(lexer, word, sizeof word);
-    return word_is(word, len, "extends") || word_is(word, len, "implements")
-        || word_is(word, len, "permits");
+    return header_clause_at(lexer, TRAIT_HEADER, NULL, 0, NULL);
 }
 
 // The words of `_modifier` in grammar.js, and `default`, which Apache's
@@ -2289,6 +2337,32 @@ static bool is_modifier_word(const char *word, unsigned len) {
         || word_is(word, len, "strictfp") || word_is(word, len, "default")
         || word_is(word, len, "synchronized") || word_is(word, len, "native")
         || word_is(word, len, "transient") || word_is(word, len, "volatile");
+}
+
+// Whether the word after `sealed` and the trivia after it, which the caller
+// has read (`crossed_line` where they hold a line break), makes `sealed` the
+// keyword, as `scan_sealed_target` decides it: `class`, `interface` or
+// `trait` on any line, and only on the line of `sealed` a modifier,
+// `record`, `enum` or `non-sealed`, whose `-sealed` this reads.
+static bool sealed_word_follows(
+    TSLexer *lexer,
+    const char *word,
+    unsigned len,
+    bool crossed_line
+) {
+    if (word_is(word, len, "class") || word_is(word, len, "interface")
+        || word_is(word, len, "trait")) {
+        return true;
+    }
+    if (crossed_line) {
+        return false;
+    }
+    if (word_is(word, len, "non") && lexer->lookahead == '-') {
+        advance(lexer);
+        return consume_keyword(lexer, "sealed");
+    }
+    return is_modifier_word(word, len) || word_is(word, len, "record")
+        || word_is(word, len, "enum");
 }
 
 // SPECIFICATION.md §6.13 — `sealed` is a keyword before `class`,
@@ -2318,19 +2392,22 @@ static bool scan_sealed_target(TSLexer *lexer, bool no_close_ahead) {
     }
     char word[sizeof "synchronized"];
     unsigned len = read_word(lexer, word, sizeof word);
-    if (word_is(word, len, "class") || word_is(word, len, "interface")
-        || word_is(word, len, "trait")) {
-        return true;
+    return sealed_word_follows(lexer, word, len, crossed_line);
+}
+
+// The same at a line break after `sealed`, or at the second `/` of a line
+// comment there: whether `class`, `interface` or `trait` follows on a later
+// line, past Groovy's trivia.
+static bool sealed_line_target_follows(TSLexer *lexer, bool no_close_ahead) {
+    while (!lexer->eof(lexer) && !is_line_break(lexer->lookahead)) {
+        advance(lexer);
     }
-    if (crossed_line) {
+    if (!skip_header_trivia(lexer, true, no_close_ahead, NULL, NULL)) {
         return false;
     }
-    if (word_is(word, len, "non") && lexer->lookahead == '-') {
-        advance(lexer);
-        return consume_keyword(lexer, "sealed");
-    }
-    return is_modifier_word(word, len) || word_is(word, len, "record")
-        || word_is(word, len, "enum");
+    char word[sizeof "synchronized"];
+    unsigned len = read_word(lexer, word, sizeof word);
+    return sealed_word_follows(lexer, word, len, true);
 }
 
 // SPECIFICATION.md §6.16 — whether `instanceof` and a type follow, read
@@ -3115,12 +3192,14 @@ static inline bool loop_operator_name(
 // one. Returns false at a `\` that starts no line escape and at a block
 // comment that does not close (§6.6). With `comments`, a `/` that opens no
 // block comment is consumed and sets `*slash`; the next character is then
-// the lookahead.
+// the lookahead. `form_feed`, when not NULL, is set once a form feed or a
+// vertical tab is skipped.
 static bool skip_line_extras(
     TSLexer *lexer,
     bool comments,
     bool no_close_ahead,
-    bool *slash
+    bool *slash,
+    bool *form_feed
 ) {
     for (;;) {
         if (comments
@@ -3131,6 +3210,9 @@ static bool skip_line_extras(
         if ((slash != NULL && *slash)
             || (lexer->lookahead != '\f' && lexer->lookahead != '\v')) {
             return true;
+        }
+        if (form_feed != NULL) {
+            *form_feed = true;
         }
         advance(lexer);
     }
@@ -3178,7 +3260,7 @@ static bool skip_type_arguments(TSLexer *lexer, unsigned *items) {
     for (; *items < DECLARATION_LOOKAHEAD_ITEMS; (*items)++) {
         int32_t c = lexer->lookahead;
         if (is_inline_space(c) || c == '\\' || c == '\f' || c == '\v') {
-            if (!skip_line_extras(lexer, false, false, NULL)) {
+            if (!skip_line_extras(lexer, false, false, NULL, NULL)) {
                 return false;
             }
             after_name = false;
@@ -3229,6 +3311,18 @@ static bool read_dimensions(TSLexer *lexer, bool no_close_ahead) {
         }
     } while (lexer->lookahead == '[');
     return true;
+}
+
+// Whether a word that opens the line after a declared name, which the
+// caller has read, goes on with the statement (`next_line_continues`):
+// `instanceof`, and `in` after a name that may be a for-in loop's variable.
+static bool next_line_word_continues(
+    const char *word,
+    unsigned len,
+    bool loop_variable
+) {
+    return word_is(word, len, "instanceof")
+        || (loop_variable && word_is(word, len, "in"));
 }
 
 // After a declared name, a line break and Groovy's trivia, at the first
@@ -3299,13 +3393,12 @@ static bool next_line_continues(
         default:
             break;
     }
-    if (!is_identifier_start(c)) {
+    if (c == '$' || !is_identifier_start(c)) {
         return false;
     }
     char word[sizeof "instanceof"];
     unsigned len = read_word(lexer, word, sizeof word);
-    return word_is(word, len, "instanceof")
-        || (loop_variable && word_is(word, len, "in"));
+    return next_line_word_continues(word, len, loop_variable);
 }
 
 // After the first declared name of a typed declaration and the spaces after
@@ -3336,10 +3429,19 @@ static bool next_line_continues(
 // is no declaration. A header that is still being typed (`for (int i` then
 // the next statement) is then read as before, and error recovery keeps the
 // statements around it.
+//
+// Where the type is `record` or `trait` and its keyword may open a header
+// there (`clause`, `scan_header_or_type_name`), the first token after the
+// first name, on its line or past a line break, is read for the header's
+// clause first (`header_clause_at`), past the trivia a header takes, which
+// hold no form feed and no vertical tab (`skip_header_trivia`): there the word
+// is the keyword (`final record in` then `() { }`), and `result_symbol` is
+// set to it.
 static bool declaration_end_follows(
     TSLexer *lexer,
     unsigned *items,
     const bool *valid_symbols,
+    HeaderClause clause,
     bool no_close_ahead
 ) {
     bool header = in_for_header(valid_symbols);
@@ -3348,13 +3450,19 @@ static bool declaration_end_follows(
     // (`{ final String a = 1 -> }`).
     bool final_parameter = after_final
         && valid_symbols[CLOSURE_PARAMETERS_START];
+    TSSymbol keyword = clause == RECORD_HEADER ? RECORD_KEYWORD : TRAIT_KEYWORD;
+    char word[sizeof "instanceof"];
+    unsigned len = 0;
     for (; *items < DECLARATION_LOOKAHEAD_ITEMS; (*items)++) {
+        bool direct_header = clause == RECORD_HEADER || clause == TRAIT_HEADER;
         bool slash = false;
+        bool form_feed = false;
         if (header) {
             if (!skip_extras(lexer, no_close_ahead, NULL, NULL, &slash) || slash) {
                 return false;
             }
-        } else if (!skip_line_extras(lexer, true, no_close_ahead, &slash)) {
+        } else if (!skip_line_extras(lexer, true, no_close_ahead, &slash,
+                                     &form_feed)) {
             return false;
         }
         int32_t c = lexer->lookahead;
@@ -3373,18 +3481,36 @@ static bool declaration_end_follows(
                 advance(lexer);
             }
             c = lexer->lookahead;
+        } else if (direct_header && !form_feed) {
+            if (header_clause_at(lexer, clause, word, sizeof word, &len)) {
+                lexer->result_symbol = keyword;
+                return true;
+            }
+            if (len > 0) {
+                return word_is(word, len, "else");
+            }
         }
         if (lexer->eof(lexer) || c == ';' || c == '}') {
             return true;
         }
         if (is_line_break(c)) {
             slash = false;
-            if (!skip_extras(lexer, no_close_ahead, NULL, NULL, &slash)) {
+            if (!skip_extras(lexer, no_close_ahead, NULL, &form_feed, &slash)) {
                 return false;
             }
-            if (slash || lexer->lookahead != '=') {
-                return !next_line_continues(lexer, slash, true, after_final,
-                                            no_close_ahead)
+            if (direct_header && !slash && !form_feed
+                && header_clause_at(lexer, clause, word, sizeof word, &len)) {
+                lexer->result_symbol = keyword;
+                return true;
+            }
+            if (len > 0 || slash || lexer->lookahead != '=') {
+                // A word that `header_clause_at` read opens no clause; it is
+                // checked as `next_line_continues` checks one.
+                bool continues = len > 0
+                    ? next_line_word_continues(word, len, after_final)
+                    : next_line_continues(lexer, slash, true, after_final,
+                                          no_close_ahead);
+                return !continues
                     && !(final_parameter
                          && parameters_follow(
                              lexer, DECLARATION_LOOKAHEAD_ITEMS - *items, true,
@@ -3401,9 +3527,25 @@ static bool declaration_end_follows(
                                           final_parameter, no_close_ahead));
         }
         if (is_identifier_start(c)) {
-            char word[sizeof "else"];
-            unsigned len = read_word(lexer, word, sizeof word);
-            return word_is(word, len, "else");
+            len = read_word(lexer, word, sizeof word);
+            if (word_is(word, len, "else")) {
+                return true;
+            }
+            if ((clause == SEALED_RECORD_HEADER
+                 || clause == SEALED_TRAIT_HEADER)
+                && !form_feed && !opens_dollar_slashy(word, len, lexer)
+                && ((clause == SEALED_RECORD_HEADER && lexer->lookahead == '<')
+                    || (skip_header_trivia(lexer, true, no_close_ahead, NULL,
+                                           NULL)
+                        && header_clause_at(
+                            lexer,
+                            clause == SEALED_RECORD_HEADER ? RECORD_HEADER
+                                                           : TRAIT_HEADER,
+                            NULL, 0, NULL)))) {
+                lexer->result_symbol = SEALED_KEYWORD;
+                return true;
+            }
+            return false;
         }
         if (c != ',') {
             return false;
@@ -3414,10 +3556,12 @@ static bool declaration_end_follows(
             || !is_identifier_start(lexer->lookahead)) {
             return false;
         }
+        // A header has one name: after the first, a clause opens none.
+        clause = NO_HEADER;
         char name[sizeof "synchronized"];
-        unsigned len = read_word(lexer, name, sizeof name);
-        if (is_reserved_variable_name(name, len)
-            || opens_dollar_slashy(name, len, lexer)) {
+        unsigned name_len = read_word(lexer, name, sizeof name);
+        if (is_reserved_variable_name(name, name_len)
+            || opens_dollar_slashy(name, name_len, lexer)) {
             return false;
         }
     }
@@ -3463,19 +3607,19 @@ static bool method_parameters_follow(
 // Between the type and the name the extras of a line are skipped, block
 // comments among them, which may span lines: Groovy's lexer hides them and
 // the line breaks in them (`String /* c */ s`). A line comment ends the line.
-// Where the return type of a method after `def` may stand
-// (METHOD_TYPE_START valid), a name and `(` make the type the method's, past
-// a line break too (`method_parameters_follow`), and the result is that
-// token; a declaration's needs DECLARATION_START valid.
+// Where the type may be the return type of a method after `def` (`method`,
+// where METHOD_TYPE_START is valid), a name and `(` make the type the
+// method's, past a line break too (`method_parameters_follow`), and the
+// result is that token; a declaration's needs DECLARATION_START valid.
 static bool declared_name_follows(
     TSLexer *lexer,
     unsigned *items,
     const bool *valid_symbols,
+    bool method,
     bool no_close_ahead
 ) {
     bool slash = false;
-    bool method = valid_symbols[METHOD_TYPE_START];
-    if (!skip_line_extras(lexer, true, no_close_ahead, &slash) || slash) {
+    if (!skip_line_extras(lexer, true, no_close_ahead, &slash, NULL) || slash) {
         return false;
     }
     lexer->result_symbol = METHOD_TYPE_START;
@@ -3506,17 +3650,19 @@ static bool declared_name_follows(
     }
     lexer->result_symbol = DECLARATION_START;
     return valid_symbols[DECLARATION_START]
-        && declaration_end_follows(lexer, items, valid_symbols, no_close_ahead);
+        && declaration_end_follows(lexer, items, valid_symbols, NO_HEADER,
+                                   no_close_ahead);
 }
 
 // SPECIFICATION.md §6.21 — after the first name of a statement and type
 // arguments directly after it (`List<String> xs`, `foo<T> x`), which
 // Apache's isInvalidLocalVariableDeclaration takes for a declaration's type
 // whatever its spelling: the arguments, any dimensions and a declared name
-// with no initializer.
+// with no initializer. `method` as `declared_name_follows` takes it.
 static bool generic_declaration_follows(
     TSLexer *lexer,
     const bool *valid_symbols,
+    bool method,
     bool no_close_ahead
 ) {
     unsigned items = 0;
@@ -3527,7 +3673,8 @@ static bool generic_declaration_follows(
     if (lexer->lookahead == '[' && !read_dimensions(lexer, no_close_ahead)) {
         return false;
     }
-    return declared_name_follows(lexer, &items, valid_symbols, no_close_ahead);
+    return declared_name_follows(lexer, &items, valid_symbols, method,
+                                 no_close_ahead);
 }
 
 // SPECIFICATION.md §6.15, §6.21 — after the first name of a statement or its
@@ -3538,12 +3685,14 @@ static bool generic_declaration_follows(
 // spelling (`foo[] x`), as Apache's isInvalidLocalVariableDeclaration takes
 // `[` after it for a type (DECLARATION_START). Where no type may start, the
 // array type value is decided after the first `]`, as
-// `array_dimensions_follow` does, and there is no declaration.
+// `array_dimensions_follow` does, and there is no declaration. `method` as
+// `declared_name_follows` takes it.
 static bool scan_dimensions_start(
     TSLexer *lexer,
     const bool *valid_symbols,
     bool element,
     bool type_may_start,
+    bool method,
     bool no_close_ahead
 ) {
     lexer->result_symbol = ARRAY_VALUE_START;
@@ -3563,7 +3712,8 @@ static bool scan_dimensions_start(
                     || is_identifier_start(lexer->lookahead));
     }
     unsigned items = 0;
-    return declared_name_follows(lexer, &items, valid_symbols, no_close_ahead);
+    return declared_name_follows(lexer, &items, valid_symbols, method,
+                                 no_close_ahead);
 }
 
 // SPECIFICATION.md §6.14, §6.15, §6.21 — at a `.` after the first name of a
@@ -3575,7 +3725,8 @@ static bool scan_dimensions_start(
 // capitalized it may be the element type of an array type value
 // (`Map.Entry[].class`). A dotted receiver of a call is decided after the
 // first name (COMMAND_PATH_START), so this returns false for one.
-// `capitalized` and `upper` describe the first name.
+// `capitalized` and `upper` describe the first name, and `method` is as
+// `declared_name_follows` takes it.
 static bool scan_dotted_statement_start(
     TSLexer *lexer,
     const bool *valid_symbols,
@@ -3583,6 +3734,7 @@ static bool scan_dotted_statement_start(
     bool upper,
     bool wants_array,
     bool type_may_start,
+    bool method,
     bool no_close_ahead
 ) {
     bool nested = capitalized;
@@ -3597,7 +3749,7 @@ static bool scan_dotted_statement_start(
         read_word(lexer, NULL, 0);
     }
     if (lexer->lookahead == '<') {
-        return generic_declaration_follows(lexer, valid_symbols,
+        return generic_declaration_follows(lexer, valid_symbols, method,
                                            no_close_ahead);
     }
     if (!skip_same_line_space(lexer, false)) {
@@ -3606,11 +3758,12 @@ static bool scan_dotted_statement_start(
     if (lexer->lookahead == '[') {
         return scan_dimensions_start(lexer, valid_symbols,
                                      wants_array && nested, type_may_start,
-                                     no_close_ahead);
+                                     method, no_close_ahead);
     }
     unsigned items = 0;
     return last_upper
-        && declared_name_follows(lexer, &items, valid_symbols, no_close_ahead);
+        && declared_name_follows(lexer, &items, valid_symbols, method,
+                                 no_close_ahead);
 }
 
 // SPECIFICATION.md §6.14, §6.21 — after the first name of a statement that
@@ -3624,25 +3777,40 @@ static bool scan_dotted_statement_start(
 // receiver takes no other name as an argument (`may_name_type`), so each
 // statement that starts with two names is a call, a declaration or neither,
 // and never both.
-static bool scan_typed_statement_start(
+//
+// The caller has read the second name, `name` (`capitalized` where it
+// starts with `A` to `Z`). Where the type is `record` or `trait` and its
+// keyword may open a header (`clause`), the header's clause after the name
+// makes the word that keyword (`record r<T>` and `declaration_end_follows`),
+// and `result_symbol` is set to it; this is checked before the name is
+// turned down, as a header may be named `in`.
+static bool typed_name_follows(
     TSLexer *lexer,
     const bool *valid_symbols,
+    const char *name,
+    unsigned len,
+    bool capitalized,
     bool method_type,
+    HeaderClause clause,
     bool no_close_ahead
 ) {
-    bool capitalized = is_capital(lexer->lookahead);
-    char name[sizeof "synchronized"];
-    unsigned len = read_word(lexer, name, sizeof name);
-    if (word_is(name, len, "new")) {
-        lexer->result_symbol = COMMAND_STATEMENT_START;
-        return valid_symbols[COMMAND_STATEMENT_START]
-            && creation_follows(lexer, no_close_ahead);
-    }
     // `String $/a/$` is a call with a string, which the grammar's form takes.
     if (opens_dollar_slashy(name, len, lexer)) {
         return false;
     }
-    if (is_literal_word(name, len)) {
+    if (clause == RECORD_HEADER && lexer->lookahead == '<') {
+        lexer->result_symbol = RECORD_KEYWORD;
+        return true;
+    }
+    // No call may start where a header's clause is read (`clause`), and
+    // neither word names a declared variable (`is_reserved_variable_name`),
+    // so there the name is read on below for the clause alone.
+    if (word_is(name, len, "new") && clause == NO_HEADER) {
+        lexer->result_symbol = COMMAND_STATEMENT_START;
+        return valid_symbols[COMMAND_STATEMENT_START]
+            && creation_follows(lexer, no_close_ahead);
+    }
+    if (is_literal_word(name, len) && clause == NO_HEADER) {
         lexer->result_symbol = COMMAND_STATEMENT_START;
         return valid_symbols[COMMAND_STATEMENT_START]
             && !key_colon_follows(lexer, name, len)
@@ -3676,12 +3844,190 @@ static bool scan_typed_statement_start(
             && valid_symbols[COMMAND_STATEMENT_START]
             && array_dimensions_follow(lexer, true, no_close_ahead);
     }
+    bool declares = !keyword && !loop_operator_name(valid_symbols, name, len);
+    if (!declares && clause == NO_HEADER) {
+        return false;
+    }
     unsigned items = 0;
     lexer->result_symbol = DECLARATION_START;
-    return !keyword && valid_symbols[DECLARATION_START]
-        && !loop_operator_name(valid_symbols, name, len)
-        && declaration_end_follows(lexer, &items, valid_symbols,
-                                   no_close_ahead);
+    return valid_symbols[DECLARATION_START]
+        && declaration_end_follows(lexer, &items, valid_symbols, clause,
+                                   no_close_ahead)
+        && (declares || lexer->result_symbol != DECLARATION_START);
+}
+
+// The same at the second name, which this reads.
+static bool scan_typed_statement_start(
+    TSLexer *lexer,
+    const bool *valid_symbols,
+    bool method_type,
+    bool no_close_ahead
+) {
+    bool capitalized = is_capital(lexer->lookahead);
+    char name[sizeof "synchronized"];
+    unsigned len = read_word(lexer, name, sizeof name);
+    return typed_name_follows(lexer, valid_symbols, name, len, capitalized,
+                              method_type, NO_HEADER, no_close_ahead);
+}
+
+// Whether `word` spells `record`, `trait` or `sealed` and that keyword's
+// token is valid, which `*keyword` is then set to.
+static bool header_keyword_valid(
+    const char *word,
+    unsigned len,
+    const bool *valid_symbols,
+    TSSymbol *keyword
+) {
+    if (word_is(word, len, "record")) {
+        *keyword = RECORD_KEYWORD;
+    } else if (word_is(word, len, "trait")) {
+        *keyword = TRAIT_KEYWORD;
+    } else if (word_is(word, len, "sealed")) {
+        *keyword = SEALED_KEYWORD;
+    } else {
+        return false;
+    }
+    return valid_symbols[*keyword];
+}
+
+// SPECIFICATION.md §6.7, §6.13 — the keyword `keyword` after the word,
+// which the caller has read, where its header follows.
+static bool scan_header_keyword(
+    TSLexer *lexer,
+    TSSymbol keyword,
+    bool no_close_ahead
+) {
+    lexer->result_symbol = keyword;
+    switch (keyword) {
+        case RECORD_KEYWORD:
+            return scan_record_header(lexer, no_close_ahead);
+        case TRAIT_KEYWORD:
+            return scan_trait_header(lexer, no_close_ahead);
+        default:
+            return scan_sealed_target(lexer, no_close_ahead);
+    }
+}
+
+// SPECIFICATION.md §6.7, §6.13, §6.21 — after `record`, `trait` or `sealed`,
+// which the caller has read, where its keyword's token is valid and the
+// word may also be the type of a declaration, as no call may start there
+// (`@A record x`, `final trait t = 1`, `class C { private def sealed s }`).
+// Both readings are decided in one pass from the end of the word, which
+// both tokens end at: the keyword where its header follows, as
+// `scan_header_keyword` decides it, and otherwise CONTEXTUAL_TYPE_NAME
+// where a declared name follows the word as it follows any other type after
+// `def` or a modifier (`typed_name_follows`, DECLARATION_START). An empty
+// token before the word cannot be emitted once the word is read.
+//
+// What may follow the word tells the two apart as far as it can:
+//   - `.`, `<` and `[` straight after it open no header, and are read as
+//     a dotted name, type arguments and dimensions are after any other
+//     name (`record.Foo x`, `sealed<T> s`, `trait[] t`); so is `[` after
+//     spaces (`record [] x`).
+//   - Spaces, tabs, line escapes and block comments on the line come
+//     before the name of a header, and before a declared name. A form feed
+//     or a vertical tab comes before a declared name only.
+//   - After `sealed`, `class`, `interface` or `trait`, past line breaks
+//     too, an annotation, a modifier, `record`, `enum` or `non-sealed` on
+//     its line make the keyword (`sealed_word_follows`); `record` or
+//     `trait` on its line does so only when its header follows
+//     (`@A sealed trait T { }`), so `@A sealed record = x` declares
+//     `record`; any other name is a declared name.
+//   - After `record` or `trait` the name is the header's and the declared
+//     one alike: the clause of a header after it, on its line or a later
+//     one, makes the keyword, and the end of a declaration or its
+//     initializer the type (`declaration_end_follows`). The clause is read
+//     before the name is turned down as no variable's, as a header may be
+//     named `in` (`final record in` then `() { }`).
+// Neither the components of a record nor the body of a trait are read. A
+// return type is not decided here, as Groovy takes no lowercase one.
+static bool scan_header_or_type_name(
+    TSLexer *lexer,
+    const bool *valid_symbols,
+    TSSymbol keyword,
+    bool no_close_ahead
+) {
+    lexer->mark_end(lexer);
+    int32_t c = lexer->lookahead;
+    bool found;
+    if (c == '.') {
+        found = scan_dotted_statement_start(lexer, valid_symbols, false, false,
+                                            false, true, false,
+                                            no_close_ahead);
+    } else if (c == '<') {
+        found = generic_declaration_follows(lexer, valid_symbols, false,
+                                            no_close_ahead);
+    } else {
+        if (!skip_same_line_space(lexer, false)) {
+            return false;
+        }
+        if (lexer->lookahead == '[') {
+            found = scan_dimensions_start(lexer, valid_symbols, false, true,
+                                          false, no_close_ahead);
+        } else {
+            bool slash = false;
+            bool form_feed = false;
+            if (!skip_line_extras(lexer, true, no_close_ahead, &slash,
+                                  &form_feed)) {
+                return false;
+            }
+            // A header takes no form feed or vertical tab after the keyword.
+            bool header = !form_feed;
+            c = lexer->lookahead;
+            if (keyword == SEALED_KEYWORD) {
+                lexer->result_symbol = SEALED_KEYWORD;
+                if (!slash && c == '@') {
+                    return header;
+                }
+                // Past a line comment or a line break only `class`,
+                // `interface` or `trait` makes the keyword, and no
+                // declared name follows: a declaration's is on the line of
+                // its type.
+                if (slash ? c == '/' : is_line_break(c)) {
+                    return header
+                        && sealed_line_target_follows(lexer, no_close_ahead);
+                }
+            }
+            if (slash || !is_identifier_start(c)) {
+                return false;
+            }
+            bool capitalized = is_capital(c);
+            char name[sizeof "synchronized"];
+            unsigned len = read_word(lexer, name, sizeof name);
+            if (opens_dollar_slashy(name, len, lexer)) {
+                return false;
+            }
+            HeaderClause clause = NO_HEADER;
+            if (keyword == SEALED_KEYWORD) {
+                if (header && word_is(name, len, "non")
+                    && lexer->lookahead == '-') {
+                    return sealed_word_follows(lexer, name, len, false);
+                }
+                if (header && word_is(name, len, "record")) {
+                    clause = SEALED_RECORD_HEADER;
+                } else if (header && word_is(name, len, "trait")) {
+                    clause = SEALED_TRAIT_HEADER;
+                } else if (header
+                           && sealed_word_follows(lexer, name, len, false)) {
+                    return true;
+                }
+            } else if (header) {
+                clause = keyword == RECORD_KEYWORD ? RECORD_HEADER
+                                                   : TRAIT_HEADER;
+            }
+            found = typed_name_follows(lexer, valid_symbols, name, len,
+                                       capitalized, false, clause,
+                                       no_close_ahead);
+        }
+    }
+    if (!found) {
+        return false;
+    }
+    if (lexer->result_symbol == DECLARATION_START) {
+        lexer->result_symbol = CONTEXTUAL_TYPE_NAME;
+        return true;
+    }
+    return lexer->result_symbol == keyword;
 }
 
 // What `read_closure_call` found after a statement's first name.
@@ -3789,7 +4135,7 @@ static bool scan_name_line_end(
     if (!crossed_line) {
         unsigned items = 0;
         return (declares || method_type) && !slash
-            && declared_name_follows(lexer, &items, valid_symbols,
+            && declared_name_follows(lexer, &items, valid_symbols, method_type,
                                      no_close_ahead);
     }
     // §6.21 — a method's name and its `(` on the next line after the return
@@ -3856,17 +4202,20 @@ static bool scan_statement_start(
     if (opens_dollar_slashy(word, len, lexer)) {
         return false;
     }
-    if (word_is(word, len, "record") && valid_symbols[RECORD_KEYWORD]) {
-        lexer->result_symbol = RECORD_KEYWORD;
-        return scan_record_header(lexer, no_close_ahead);
-    }
-    if (word_is(word, len, "trait") && valid_symbols[TRAIT_KEYWORD]) {
-        lexer->result_symbol = TRAIT_KEYWORD;
-        return scan_trait_header(lexer, no_close_ahead);
-    }
-    if (word_is(word, len, "sealed") && valid_symbols[SEALED_KEYWORD]) {
-        lexer->result_symbol = SEALED_KEYWORD;
-        return scan_sealed_target(lexer, no_close_ahead);
+    // §6.21 — where any name may be a declaration's type (below), the word
+    // may be that type as well as its keyword, and one pass decides both
+    // (`scan_header_or_type_name`). After a statement's `def` no type's
+    // header may start, so the keyword is not valid there, and the word is
+    // read below as any other.
+    bool any_type = type_may_start && !valid_symbols[COMMAND_STATEMENT_START]
+        && valid_symbols[DECLARATION_START] && !in_for_header(valid_symbols);
+    TSSymbol keyword;
+    if (header_keyword_valid(word, len, valid_symbols, &keyword)) {
+        if (any_type && valid_symbols[CONTEXTUAL_TYPE_NAME]) {
+            return scan_header_or_type_name(lexer, valid_symbols, keyword,
+                                            no_close_ahead);
+        }
+        return scan_header_keyword(lexer, keyword, no_close_ahead);
     }
     // `in` and `as` are operators only after an expression, where their
     // tokens are valid, and where their operand follows (§6.16): on false
@@ -3908,14 +4257,15 @@ static bool scan_statement_start(
     // `classOrInterfaceType` takes no keyword: `this.Foo x` is the call
     // `this.Foo(x)` (`super` is a keyword above).
     bool type_word = !word_is(word, len, "this");
+    bool method = valid_symbols[METHOD_TYPE_START];
     if (lexer->lookahead == '.') {
         return type_word
             && scan_dotted_statement_start(lexer, valid_symbols, capitalized,
                                            upper, wants_array, type_may_start,
-                                           no_close_ahead);
+                                           method, no_close_ahead);
     }
     if (lexer->lookahead == '<' && type_word) {
-        return generic_declaration_follows(lexer, valid_symbols,
+        return generic_declaration_follows(lexer, valid_symbols, method,
                                            no_close_ahead);
     }
     // After an expression `as` is the operator before a name, past Groovy's
@@ -3943,14 +4293,13 @@ static bool scan_statement_start(
             && scan_dimensions_start(
                 lexer, valid_symbols,
                 wants_array && (capitalized || is_primitive_type(word, len)),
-                type_may_start, no_close_ahead);
+                type_may_start, method, no_close_ahead);
     }
     bool typed = upper || is_primitive_type(word, len);
     // §6.21 — where the return type of a method after `def` may stand,
     // `void` is one as well, and a method's name may be a string
     // (`def String "a b"() { }`).
-    bool method_type = valid_symbols[METHOD_TYPE_START]
-        && (typed || word_is(word, len, "void"));
+    bool method_type = method && (typed || word_is(word, len, "void"));
     if (method_type
         && (lexer->lookahead == '"' || lexer->lookahead == '\'')) {
         lexer->result_symbol = METHOD_TYPE_START;
@@ -3969,10 +4318,8 @@ static bool scan_statement_start(
     // so: Groovy takes no lowercase one (`def x m()`). Nor is a `for` init,
     // which Groovy reads by the spelling of its first word, as a statement
     // (`for (foo bar)`).
-    if (type_may_start && !valid_symbols[COMMAND_STATEMENT_START]
-        && valid_symbols[DECLARATION_START] && !in_for_header(valid_symbols)
-        && !contextual
-        && is_identifier_start(lexer->lookahead)) {
+    bool any_name = any_type && !contextual;
+    if (any_name && is_identifier_start(lexer->lookahead)) {
         return scan_typed_statement_start(lexer, valid_symbols, false,
                                           no_close_ahead);
     }
@@ -3985,10 +4332,12 @@ static bool scan_statement_start(
     // not for a word of §6.16, whose own token, valid after an expression,
     // decides it from scratch, where a reparse that reuses the statement
     // before reads the word in a state that lacks the token
-    // (`x = 1` then `in` then `1`).
+    // (`x = 1` then `in` then `1`). Where any name may be a declaration's
+    // type, as above, a lowercase one reads past a comment as a capitalized
+    // one does (`def foo /* c */ bar`).
     int32_t c = lexer->lookahead;
     if (c == '/' || c == '\f' || c == '\v' || is_line_break(c)) {
-        bool declares = typed && valid_symbols[DECLARATION_START];
+        bool declares = (typed || any_name) && valid_symbols[DECLARATION_START];
         bool line_name = valid_symbols[NAME_STATEMENT_START]
             && !valid_symbols[JUMP_STATEMENT_END] && !contextual;
         return (declares || line_name || method_type)
@@ -4029,17 +4378,9 @@ static bool scan_untyped_method_name(
     lexer->mark_end(lexer);
     char word[sizeof "threadsafe"];
     unsigned len = read_word(lexer, word, sizeof word);
-    if (word_is(word, len, "record") && valid_symbols[RECORD_KEYWORD]) {
-        lexer->result_symbol = RECORD_KEYWORD;
-        return scan_record_header(lexer, no_close_ahead);
-    }
-    if (word_is(word, len, "trait") && valid_symbols[TRAIT_KEYWORD]) {
-        lexer->result_symbol = TRAIT_KEYWORD;
-        return scan_trait_header(lexer, no_close_ahead);
-    }
-    if (word_is(word, len, "sealed") && valid_symbols[SEALED_KEYWORD]) {
-        lexer->result_symbol = SEALED_KEYWORD;
-        return scan_sealed_target(lexer, no_close_ahead);
+    TSSymbol keyword;
+    if (header_keyword_valid(word, len, valid_symbols, &keyword)) {
+        return scan_header_keyword(lexer, keyword, no_close_ahead);
     }
     if (is_contextual_word(word, len)
         && contextual_word_may_start(word[0], valid_symbols)) {
@@ -6740,8 +7081,8 @@ void tree_sitter_groovy_external_scanner_deserialize(
 //      parentheses that may be a cast's, CLOSURE_CAST_DOT (§6.11).
 //   6. Past whitespace and line breaks, at a name: a statement's first name
 //      (`scan_statement_start`: COMMAND_STATEMENT_START, DECLARATION_START,
-//      NAME_STATEMENT_START and the keywords and array type value that name
-//      may be); else
+//      NAME_STATEMENT_START and the keywords, CONTEXTUAL_TYPE_NAME and array
+//      type value that name may be); else
 //      `record`, `trait`, `sealed` or `short[]` (§6.7, §6.13, §6.15); else
 //      `var`, `yield`, `in`, `as` or `int[]` where no value and no bare
 //      lambda may start (§6.16); else COMMAND_VALUE_START,

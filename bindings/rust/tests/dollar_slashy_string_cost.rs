@@ -128,6 +128,10 @@ fn glob_strings_in_lists_and_declarations_are_read_once() {
         "{ a = $/*.txt/$ -> a }\n",
         "{ String s = $/*.txt/$ }\n",
         "{ String s = $/src/*.txt/$ }\n",
+        "{ final String s\n$/*.txt/$ }\n",
+        "{ final trait t\n$/*.txt/$ }\n",
+        "@A trait t\n$/*.txt/$\n",
+        "final record r\n($/*.txt/$)\n",
         "String $/*.txt/$\n",
         "foo.Bar $/*.txt/$\n",
     ] {

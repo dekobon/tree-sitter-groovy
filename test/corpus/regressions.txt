@@ -1073,3 +1073,519 @@ run()
     (method_invocation
       function: (identifier)
       arguments: (argument_list))))
+
+==================
+dekobon 141 record, trait and sealed as a declaration's type after def, an annotation or a modifier
+==================
+
+def record x
+def trait t = 1
+def sealed x
+@A record x
+class C { private def record x }
+
+---
+
+(source_file
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (number_literal))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier))
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (field_declaration
+        type: (type_identifier)
+        (variable_declarator
+          name: (identifier))))))
+
+==================
+dekobon 141 record, trait and sealed as the type of a script's field after def
+==================
+
+@Field static def record x
+static def trait t = 1
+@Field private def sealed s
+
+---
+
+(source_file
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)))
+  (field_declaration
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (field_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (variable_declarator
+      name: (identifier))))
+
+==================
+dekobon 141 record, trait and sealed as an array, generic or qualified type and before a comment or a list of names
+==================
+
+def record[] x
+def record [] x, y
+def sealed<T> x
+def record.Foo x
+def record /* c */ x
+@A record /* c */ x
+@A trait[] t
+@A record [] x, y
+@A record.Foo x
+@A record.Foo<T> y
+@A sealed s
+@A trait<T> t, u = 1
+@A trait a, b
+{}
+
+---
+
+(source_file
+  (local_variable_declaration
+    type: (array_type
+      (type_identifier))
+    name: (identifier))
+  (local_variable_declaration
+    type: (array_type
+      (type_identifier))
+    name: (identifier)
+    name: (identifier))
+  (local_variable_declaration
+    type: (generic_type
+      base: (type_identifier)
+      arguments: (type_arguments
+        (type_identifier)))
+    name: (identifier))
+  (local_variable_declaration
+    type: (qualified_type
+      (type_identifier)
+      (type_identifier))
+    name: (identifier))
+  (local_variable_declaration
+    type: (type_identifier)
+    (block_comment)
+    name: (identifier))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (block_comment)
+    name: (identifier))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (array_type
+      (type_identifier))
+    name: (identifier))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (array_type
+      (type_identifier))
+    name: (identifier)
+    name: (identifier))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (qualified_type
+      (type_identifier)
+      (type_identifier))
+    name: (identifier))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (generic_type
+      base: (qualified_type
+        (type_identifier)
+        (type_identifier))
+      arguments: (type_arguments
+        (type_identifier)))
+    name: (identifier))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (generic_type
+      base: (type_identifier)
+      arguments: (type_arguments
+        (type_identifier)))
+    name: (identifier)
+    name: (identifier)
+    value: (number_literal))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    name: (identifier))
+  (block))
+
+==================
+dekobon 141 record, trait and sealed as a type after final, annotations, and def and a modifier in a type body
+==================
+
+final record x
+@A final trait t = 1
+final @A sealed s
+@A sealed record = x
+final sealed trait = x
+if (a) @A trait t else x
+class C {
+  private def trait t = 1
+  def static sealed s
+  private def sealed trait = x
+  @A record r
+  private def record x
+  static int y = 2
+}
+
+---
+
+(source_file
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (number_literal))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (identifier))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (identifier))
+  (if_statement
+    condition: (identifier)
+    consequence: (local_variable_declaration
+      (annotation
+        name: (qualified_name
+          (identifier)))
+      type: (type_identifier)
+      name: (identifier))
+    alternative: (expression_statement
+      (identifier)))
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (field_declaration
+        type: (type_identifier)
+        (variable_declarator
+          name: (identifier)
+          value: (number_literal)))
+      (field_declaration
+        type: (type_identifier)
+        (variable_declarator
+          name: (identifier)))
+      (field_declaration
+        type: (type_identifier)
+        (variable_declarator
+          name: (identifier)
+          value: (identifier)))
+      (field_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        type: (type_identifier)
+        (variable_declarator
+          name: (identifier)))
+      (field_declaration
+        type: (type_identifier)
+        (variable_declarator
+          name: (identifier)))
+      (field_declaration
+        type: (type_identifier)
+        (variable_declarator
+          name: (identifier)
+          value: (number_literal))))))
+
+==================
+dekobon 141 a lowercase type before a comment after def or an annotation
+==================
+
+def foo /* c */ bar
+@A foo /* c */ bar
+class C { private def foo /* c */ bar }
+
+---
+
+(source_file
+  (local_variable_declaration
+    type: (type_identifier)
+    (block_comment)
+    name: (identifier))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    (block_comment)
+    name: (identifier))
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (field_declaration
+        type: (type_identifier)
+        (block_comment)
+        (variable_declarator
+          name: (identifier))))))
+
+==================
+dekobon 141 a statement's def opens no type declaration, a nested type's does
+==================
+
+def trait T { }
+def record R() { }
+class C {
+  def trait T {}
+  def record R() {}
+  def sealed class S {}
+  def @interface A {}
+}
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)))
+  (command_chain
+    receiver: (identifier)
+    argument: (closure))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)))
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list)
+      closure: (closure)))
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (trait_declaration
+        name: (identifier)
+        body: (class_body))
+      (record_declaration
+        name: (identifier)
+        components: (record_components)
+        body: (class_body))
+      (class_declaration
+        name: (identifier)
+        body: (class_body))
+      (annotation_type_declaration
+        name: (identifier)
+        body: (class_body)))))
+
+==================
+dekobon 141 a header after final or an annotation keeps its clause on the next line
+==================
+
+final record in
+() {}
+final trait in
+{ }
+final record R
+(int in, String as) {}
+final record R
+(List<
+String> a) {}
+@A trait T
+{ String "m"() {} }
+@A trait T
+{ void m() {} }
+@A trait T
+extends U {}
+@A sealed
+class S {}
+@A sealed // comment
+class S {}
+@A sealed trait T {}
+
+---
+
+(source_file
+  (record_declaration
+    name: (identifier)
+    components: (record_components)
+    body: (class_body))
+  (trait_declaration
+    name: (identifier)
+    body: (class_body))
+  (record_declaration
+    name: (identifier)
+    components: (record_components
+      (record_component
+        type: (type_identifier)
+        name: (identifier))
+      (record_component
+        type: (type_identifier)
+        name: (identifier)))
+    body: (class_body))
+  (record_declaration
+    name: (identifier)
+    components: (record_components
+      (record_component
+        type: (generic_type
+          base: (type_identifier)
+          arguments: (type_arguments
+            (type_identifier)))
+        name: (identifier)))
+    body: (class_body))
+  (trait_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    name: (identifier)
+    body: (class_body
+      (method_declaration
+        return_type: (type_identifier)
+        name: (quoted_identifier
+          (string_fragment))
+        parameters: (formal_parameters)
+        body: (block))))
+  (trait_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    name: (identifier)
+    body: (class_body
+      (method_declaration
+        return_type: (type_identifier)
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block))))
+  (trait_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    name: (identifier)
+    (extends_interfaces
+      (type_identifier))
+    body: (class_body))
+  (class_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    name: (identifier)
+    body: (class_body))
+  (class_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (line_comment)
+    name: (identifier)
+    body: (class_body))
+  (trait_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    name: (identifier)
+    body: (class_body)))
+
+==================
+dekobon 141 a final def local before parentheses, a block or a closure on the next line
+==================
+
+final def record r
+(1)
+final def trait t
+{ println 1 }
+final def trait t
+{ String a -> a }
+@A record r
+(1)
+@A record r()
+
+---
+
+(source_file
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (expression_statement
+    (parenthesized_expression
+      (number_literal)))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (block
+    (command_chain
+      receiver: (identifier)
+      argument: (number_literal)))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier))
+  (expression_statement
+    (closure
+      (closure_parameters
+        (closure_parameter
+          type: (type_identifier)
+          name: (identifier)))
+      (expression_statement
+        (identifier))))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier))
+  (expression_statement
+    (parenthesized_expression
+      (number_literal)))
+  (method_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    return_type: (type_identifier)
+    name: (identifier)
+    parameters: (formal_parameters)))

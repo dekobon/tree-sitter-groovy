@@ -2134,3 +2134,57 @@ fn reparse_after_type_argument_and_bodyless_method_edits_matches_parse_from_scra
         &["", " ", "\n", "<T>", "<", ".", "{ }", "(", "@A ", "static "],
     );
 }
+
+/// #141: `record`, `trait` and `sealed` as a declaration's type after
+/// `def`, `final`, annotations or modifiers, where the scanner reads past
+/// the word for a header's clause and, where none follows, emits the word as
+/// `_contextual_type_name` (§6.21); and headers whose clause or first
+/// component opens the next line, which the same read takes for the
+/// keyword. Each edit there may turn one reading into the other, so the
+/// word must be lexed again.
+#[test]
+fn reparse_after_contextual_type_name_edits_matches_parse_from_scratch() {
+    assert_every_edit_reparses(
+        &[
+            "def record x\nvar y = 1\n",
+            "@A trait t = 1\ndef sealed s\n",
+            "def record [] x, y\ndef sealed<T> z\n",
+            "@A record /* c */ x\ndef foo /* c */ bar\n",
+            "class C {\n  private def record x\n  static int y = 2\n}\n",
+            "final record in\n() {}\nfinal trait in\n{ }\n",
+            "@A trait T\n{ String \"m\"() {} }\n",
+            "final def record r\n(1)\nfinal def trait t\n{ println 1 }\n",
+            "def trait T { }\nclass C { def trait T { } }\n",
+        ],
+        &[
+            "", " ", "\n", "x", "{", "}", "(", ")", "<T>", "[]", ".", ",", "=", "/* c */",
+        ],
+    );
+}
+
+/// #141: two edits that turn a header's clause on the next line into a
+/// local's next statement, where the first edit leaves the tree as it was and
+/// the second reparses after a reparse. A space at the end of
+/// `final def trait t` then `{ T x }`, and then a line break between `T` and
+/// `x`; a space at the end of `final def record r` then `(T x) {}`, and then
+/// `T` deleted. An attempt to read a record's components or a trait's body
+/// in the scanner kept the header of the first parse on the second reparse.
+const CONTEXTUAL_TYPE_EDIT_SEQUENCES: &[(&str, &[Edit])] = &[
+    ("final def trait t\n{ T x }", &[(25, 0, " "), (21, 1, "\n")]),
+    ("final def record r\n(T x) {}", &[(27, 0, " "), (20, 1, "")]),
+    ("@A trait t\n{ T x }", &[(18, 0, " "), (14, 1, "\n")]),
+    ("@A record r\n(T x) {}", &[(20, 0, " "), (13, 1, "")]),
+];
+
+#[test]
+fn reparse_after_contextual_type_edit_sequences_matches_parse_from_scratch() {
+    let mut parser = parser();
+    for &(text, edits) in CONTEXTUAL_TYPE_EDIT_SEQUENCES {
+        let (edited, incremental, fresh) = reparse_sequence(&mut parser, text, edits);
+        assert_eq!(
+            dumped(&incremental),
+            dumped(&fresh),
+            "after the edits of {text:?}: {edited:?}",
+        );
+    }
+}
