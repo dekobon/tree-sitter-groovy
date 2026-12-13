@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
 ### Added
 
 - A script statement whose modifiers hold one other than `final` is a
@@ -2422,7 +2424,8 @@ for full details.
 - `a\n+ b` joins as one expression rather than splitting into two
   statements.
 
-[Unreleased]: https://github.com/dekobon/tree-sitter-groovy/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/dekobon/tree-sitter-groovy/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/dekobon/tree-sitter-groovy/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/dekobon/tree-sitter-groovy/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/dekobon/tree-sitter-groovy/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/dekobon/tree-sitter-groovy/compare/v0.4.0...v0.5.0
