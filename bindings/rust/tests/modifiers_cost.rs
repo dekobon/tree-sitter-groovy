@@ -128,6 +128,22 @@ fn annotation_arguments_after_a_modifier_fork_a_bounded_number_of_steps() {
             after <= ANNOTATION_ARGUMENT_FORKS,
             "{after} forked steps over {count} arguments after a modifier",
         );
+        let local = forked_steps(&format!(
+            "@Field static @Foo({}) String FOO = 'x'\n",
+            arguments(count),
+        ));
+        assert!(
+            local <= ANNOTATION_ARGUMENT_FORKS,
+            "{local} forked steps over {count} arguments after a local's modifier",
+        );
+        let block_local = forked_steps(&format!(
+            "def m() {{ @Field static @Foo({}) int x = 1 }}\n",
+            arguments(count),
+        ));
+        assert!(
+            block_local <= ANNOTATION_ARGUMENT_FORKS,
+            "{block_local} forked steps over {count} arguments after a block local's modifier",
+        );
         let mut pairs = String::from("class C { ");
         for i in 0..count {
             write!(pairs, "public @A{i}(v = {i}) static ").expect("write to a String");

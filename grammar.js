@@ -121,11 +121,13 @@ const TYPED_FIELD_WEIGHT = 4;
 const MODIFIER_ONLY_FIELD_WEIGHT = -1;
 
 /**
- * The weight of a script's field (`_script_field_declaration`), below a
- * local's forms (TYPED_LOCAL_WEIGHT and no weight), so that where the only
- * modifier is `final` the words stay a local_variable_declaration.
+ * The weight of a local declaration whose modifiers take `_modifiers`
+ * (`@Field static Integer delay = 333`), below the forms without modifiers
+ * or with `final` alone (`TYPED_LOCAL_WEIGHT` and no weight), so that where
+ * the only modifier is `final` those forms win and keep `_opened_type`
+ * after `final` (#133).
  */
-const SCRIPT_FIELD_WEIGHT = -1;
+const MODIFIED_LOCAL_WEIGHT = -1;
 const COMPACT_CONSTRUCTOR_WEIGHT = TYPED_FIELD_WEIGHT - MODIFIER_ONLY_FIELD_WEIGHT + 1;
 
 /*
@@ -1483,12 +1485,12 @@ module.exports = grammar({
   ],
 
   conflicts: $ => [
-    // `final def x` / `final x = 1` in a block vs. a modified member at top level.
+    // `final def x` / `final x = 1` in a block vs. a modified declaration.
     [$._modifier, $.local_variable_declaration],
     // `final def (a, b) = …` takes the same fork at `final`: the
     // multi-assignment shifts `def` with the local, so the fork is no
-    // wider. The second entry is the same fork at the start of a closure
-    // (see below).
+    // wider. The entries below are the same fork at the start of a closure
+    // and in a `for` header.
     [$._modifier, $.local_variable_declaration, $.multi_assignment_declaration],
     // This array is the authoritative list; SPECIFICATION.md §7 is
     // the list predicted before the grammar existed.
@@ -1528,8 +1530,10 @@ module.exports = grammar({
     // initializer) or the start of a method_declaration
     // (_property_name + parameters). The `(` after the name
     // decides; the conflict keeps both alternatives alive until
-    // then.
+    // then. The second entry is the same after modifiers and a type
+    // (`static String f(a) { }` vs. `static String s`).
     [$.variable_declarator, $._property_name],
+    [$.local_variable_declaration, $._property_name],
 
     // §4 — `static NAME` inside a class body: after one or more
     // modifiers and one identifier, that identifier could be the
@@ -1564,6 +1568,10 @@ module.exports = grammar({
     [$._modifier, $.local_variable_declaration, $.closure_parameter],
     // `{ final def (a, b) = … }`: the same fork, no wider.
     [$._modifier, $.local_variable_declaration, $.multi_assignment_declaration, $.closure_parameter],
+    // `for (final x in xs)` vs. `for (final int i = 0; …)` and a modified
+    // declaration in a classic `for` init.
+    [$._modifier, $.local_variable_declaration, $.for_in_statement],
+    [$._modifier, $.local_variable_declaration, $.multi_assignment_declaration, $.for_in_statement],
     // `{ String a = 'x', b -> }` vs. `{ String a = 'x', b = 'y' }`, and
     // `{ def a, b -> }` vs. `{ def a, b }`. These two fork at every
     // `,` of a declaration that opens a closure or block, and both
@@ -1617,7 +1625,6 @@ module.exports = grammar({
         $,
         alias($._script_method_declaration, $.method_declaration),
         alias($._def_typed_method_declaration, $.method_declaration),
-        alias($._script_field_declaration, $.field_declaration),
       ),
     ),
 
@@ -2575,51 +2582,6 @@ module.exports = grammar({
       ),
     ),
 
-    // §4 — a script's field: modifiers other than `final` where a script
-    // statement starts (`@Field static Integer delay = 333`,
-    // `@Field private static final int Z = 4`). Apache's
-    // `localVariableDeclaration` takes any `modifiers`, and Groovy compiles
-    // these when `@Field` makes the local a field; without `@Field` its
-    // AstBuilder rejects the modifier ("Modifier 'static' not allowed
-    // here"), which this grammar does not check. With `final` alone
-    // among the modifiers the words are a local_variable_declaration as
-    // well, which SCRIPT_FIELD_WEIGHT lets win: `final String s = 'a'`
-    // stays a local. `def` and `var` may follow the modifiers, as in
-    // field_declaration (`@Field static def x = 1`,
-    // `@Field private def String s = 'a'`), the type after them opened by
-    // `_declaration_start` (§6.21). A type straight after the modifiers
-    // takes no `_declaration_start`: the token would be valid after `final`
-    // too, and take `final String s = 'a'` from the local. So, as after
-    // `final` and in a type body, a type and a name on the next line are one
-    // declaration (`@Field static Foo` then `bar = 1`), where Groovy ends
-    // the statement at the line break.
-    // Only a script takes the rule: in a block Groovy declares no field.
-    _script_field_declaration: $ => {
-      const head = seq(repeat($.annotation), $._modifiers);
-      const keyword = choice($._def_modifier, $._var_modifier);
-      return choice(
-        weighted(SCRIPT_FIELD_WEIGHT, seq(
-          head,
-          choice(seq(keyword, $._opened_type), field('type', $._type)),
-          $.variable_declarator,
-          repeat(seq(',', $.variable_declarator)),
-        )),
-        weighted(SCRIPT_FIELD_WEIGHT, seq(
-          head,
-          keyword,
-          $.variable_declarator,
-          repeat(seq(',', $.variable_declarator)),
-        )),
-        // With no type the first name needs a value, so `static f(x) { }`
-        // stays a method without a fork at the name.
-        weighted(SCRIPT_FIELD_WEIGHT, seq(
-          head,
-          alias($._initialized_declarator, $.variable_declarator),
-          repeat(seq(',', $.variable_declarator)),
-        )),
-      );
-    },
-
     // §4 — `def name(params) body`, or a return type in place of
     // `def`, with modifiers and a throws clause. The static precedence
     // wins over local_variable_declaration when `(` follows the name,
@@ -3123,6 +3085,48 @@ module.exports = grammar({
           seq(field('name', $.identifier), repeat1(seq(',', $._typed_declarator))),
         ),
       )),
+      // Modifiers other than `final` (`@Field static final String FOO = 'x'`,
+      // `void m() { @Field static int x = 1 }`, `{ @Field public List xs = [] }`,
+      // `static String s`, #130, #132): Apache's `localVariableDeclaration`
+      // takes any `modifiers`, and Groovy compiles these when `@Field` makes
+      // the local a field; without `@Field` its ClassCompletionVerifier
+      // rejects the modifier, which this grammar does not check. With
+      // `final` alone the words also match the `finalModifier` forms above,
+      // which MODIFIED_LOCAL_WEIGHT lets win so that `final String s = 'a'`
+      // keeps `_opened_type` after `final` (#133) and `{ final String a = 1
+      // -> a }` shares its `final` state with `closure_parameter`. `def` and
+      // `var` may follow the modifiers, with a type after them opened by
+      // `_opened_type` (§6.21). A type straight after `_modifiers` takes no
+      // `_opened_type`, or the `_modifiers` stack version at `{ final` would
+      // have `_declaration_start` without `_closure_parameters_start`: there
+      // a type and a name on the next line are one declaration
+      // (`@Field static Foo` then `bar = 1`), as in a type body. With no
+      // `def`, `var` or type the first name needs a value, so
+      // `static f(x) { }` stays a method without a fork at the name.
+      weighted(MODIFIED_LOCAL_WEIGHT, seq(
+        repeat($.annotation),
+        $._modifiers,
+        choice($._def_modifier, $._var_modifier),
+        choice(
+          seq($._opened_type, $._typed_declarator, repeat(seq(',', $._typed_declarator))),
+          seq($.variable_declarator, repeat(seq(',', $.variable_declarator))),
+        ),
+      )),
+      weighted(MODIFIED_LOCAL_WEIGHT, seq(
+        repeat($.annotation),
+        $._modifiers,
+        field('type', $._type),
+        choice(
+          seq($._initialized_declarator, repeat(seq(',', $._typed_declarator))),
+          seq(field('name', $.identifier), repeat(seq(',', $._typed_declarator))),
+        ),
+      )),
+      weighted(MODIFIED_LOCAL_WEIGHT, seq(
+        repeat($.annotation),
+        $._modifiers,
+        alias($._initialized_declarator, $.variable_declarator),
+        repeat(seq(',', $.variable_declarator)),
+      )),
       // An error production: `_missing_value` matches no input, so only
       // recovery completes it. After annotations that follow `final`, the
       // declaration that the same words may open (`_modifiers`, §6.26) is a
@@ -3258,18 +3262,20 @@ module.exports = grammar({
     // §4 — `def (a, b) = expr`, Apache `variableDeclaration` with
     // `typeNamePairs`. Closes murtaza64 #22. The form without `def` is
     // `multi_assignment_expression`. It takes annotations, then `def`,
-    // `final def`, `final var`, `final` alone or `var` alone, and after
+    // `final` alone, `var` alone, or modifiers before `def` or `var`
+    // (`static def (a, b) = l`, `final var (a, b) = l`, #130), and after
     // `def` or `var` modifiers and annotations in any order
     // (`def static (a, b) = l`, `var @A (a, b) = l`). Apache takes any
-    // modifiers, and annotations alone. Like a local here it takes no
-    // modifier other than `final` before `def` or `var`, and it does not
-    // take annotations alone: in `@A (a, b) = …` the `(` would open the
-    // annotation's arguments or the names, a fork at every annotation
-    // with arguments where a statement starts.
+    // modifiers alone, and annotations alone. Here modifiers other than
+    // `final` without `def` or `var` are not taken (where `synchronized
+    // (lock) { }` opens with a plain `(`), and neither are annotations
+    // alone: in `@A (a, b) = …` the `(` would open the annotation's
+    // arguments or the names, a fork at every annotation with arguments
+    // where a statement starts.
     //
     // `var` alone has its own token: `var(a, b)` and `var (a, b).foo()`
     // call a method named `var`, so the scanner emits it only when names,
-    // `)` and `=` follow (§6.16). After `final` the `var` before `(` is
+    // `)` and `=` follow (§6.16). After a modifier the `var` before `(` is
     // always the keyword, as it was before `var` could be a name.
     multi_assignment_declaration: $ => seq(
       repeat($.annotation),
@@ -3296,6 +3302,14 @@ module.exports = grammar({
           $._declaration_modifiers,
           $._modified_multi_assignment_tail,
         ),
+        weighted(MODIFIED_LOCAL_WEIGHT, seq(
+          $._modifiers,
+          choice('def', varKeyword($)),
+          choice(
+            $._multi_assignment_tail,
+            seq($._declaration_modifiers, $._modified_multi_assignment_tail),
+          ),
+        )),
       ),
     ),
 
@@ -4080,8 +4094,8 @@ module.exports = grammar({
     // which the scanner reads as `_contextual_type_name` where the word may
     // also open a type's header: it reads past the word to tell the two
     // apart, so its token cannot be empty and before it. One hidden rule for
-    // the local's three forms, the field's and the script field's: inlined
-    // in each, the five copies cost 122 states more.
+    // the local's four forms and the field's: inlined in each, the five
+    // copies cost 122 states more.
     _opened_type: $ => choice(
       seq($._declaration_start, field('type', $._type)),
       field('type', $._contextual_type),

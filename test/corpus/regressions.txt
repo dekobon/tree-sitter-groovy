@@ -703,10 +703,9 @@ in(1)
 ---
 
 (source_file
-  (field_declaration
+  (local_variable_declaration
     type: (type_identifier)
-    (variable_declarator
-      name: (identifier)))
+    name: (identifier))
   (expression_statement
     (method_invocation
       function: (identifier)
@@ -1112,7 +1111,7 @@ class C { private def record x }
           name: (identifier))))))
 
 ==================
-dekobon 141 record, trait and sealed as the type of a script's field after def
+dekobon 141 record, trait and sealed as the type of a modified local after def
 ==================
 
 @Field static def record x
@@ -1122,25 +1121,22 @@ static def trait t = 1
 ---
 
 (source_file
-  (field_declaration
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))
     type: (type_identifier)
-    (variable_declarator
-      name: (identifier)))
-  (field_declaration
+    name: (identifier))
+  (local_variable_declaration
     type: (type_identifier)
-    (variable_declarator
-      name: (identifier)
-      value: (number_literal)))
-  (field_declaration
+    name: (identifier)
+    value: (number_literal))
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))
     type: (type_identifier)
-    (variable_declarator
-      name: (identifier))))
+    name: (identifier)))
 
 ==================
 dekobon 141 record, trait and sealed as an array, generic or qualified type and before a comment or a list of names

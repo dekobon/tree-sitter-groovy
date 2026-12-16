@@ -304,7 +304,7 @@ fn reparse_after_annotation_among_modifier_edits_matches_parse_from_scratch() {
     // `{`, `{ }`, `<T>` or `<` typed after the multi-assignment's value
     // reparses to another tree than a parse from scratch, on the grammar
     // before #133 too: `final @Foo String s` forks at `final`, which is also
-    // a script field's modifier (§6.18).
+    // a modified local's or a method's modifier (§6.18).
     // `a_brace_typed_after_a_final_annotated_multi_assignment_is_a_block_on_reparse`
     // pins the four edits.
     assert_every_edit_reparses_except(
@@ -438,10 +438,10 @@ const FINAL_ANNOTATED_DIVERGENCES: &[KnownDivergence] = &[
 
 /// A known limitation (`SPECIFICATION.md` §6.18): the runtime reuses a node
 /// only while one stack version exists. `final @Foo String s = 'a'` keeps
-/// two alive past its line, the local and a script field whose modifiers
-/// are `final @Foo`, as `final` is one of a field's modifiers too; the
-/// scanner opens the local's type after `final` (§6.21, #133), but the
-/// field's reading forks at `final`, before it. `{ }` typed after the
+/// two alive past its line, the `finalModifier` local and a modified local
+/// whose modifiers are `final @Foo`, as `final` is in `_modifiers` too; the
+/// scanner opens the first reading's type after `final` (§6.21, #133), but
+/// the second reading forks at `final`, before it. `{ }` typed after the
 /// multi-assignment on the next line reuses it whole at the fork, so the
 /// reparse keeps its value and reads a block, where a parse from scratch
 /// reads the closure of a call on the `1`. `{`, `<T>` and `<` there differ
@@ -1907,16 +1907,12 @@ fn reparse_after_closure_cast_edits_matches_parse_from_scratch() {
 }
 
 /// The edits of `reparse_after_closure_cast_edits_matches_parse_from_scratch`
-/// whose reparse differs from the parse from scratch: a `<` typed after an
+/// whose reparse differs from the parse from scratch: `<T>` typed after an
 /// `=`, which
 /// `a_less_than_typed_after_an_equals_recovers_differently_on_reparse` pins.
 const CLOSURE_CAST_DIVERGENCES: &[KnownDivergence] = &[
-    ("x = (a.b) { }\nvar y = 1\n", 3, 3, "<"),
-    ("x = (a.b) { }\nvar y = 1\n", 3, 4, "<"),
     ("x = (a.b) { }\nvar y = 1\n", 4, 5, "<T>"),
     ("x = (a.b) { }\nvar y = 1\n", 4, 7, "<T>"),
-    ("y = c ? (a.B) { } : b\nvar x = 1\n", 3, 3, "<"),
-    ("y = c ? (a.B) { } : b\nvar x = 1\n", 3, 4, "<"),
     ("y = c ? (a.B) { } : b\nvar x = 1\n", 4, 5, "<T>"),
     ("y = c ? (a.B) { } : b\nvar x = 1\n", 4, 6, "<T>"),
 ];
@@ -2072,9 +2068,10 @@ fn reparse_after_annotated_untyped_declaration_edits_matches_parse_from_scratch(
     );
 }
 
-/// A script's fields (`@Field static Integer d = 333`), which a modifier
-/// other than `final` makes, beside the local that `final` alone keeps,
-/// and the modifiers, annotations and types after `def` and `var` (#128).
+/// Modified locals (`@Field static Integer d = 333`, `void m() { @Field
+/// static int x = 1 }`), which a modifier other than `final` makes (#130,
+/// #132), beside the local that `final` alone keeps, and the modifiers,
+/// annotations and types after `def` and `var` (#128).
 /// Each text has a `final String s = 'a'` first, whose readings (a typed
 /// local, or `final String` and `s = 'a'`) the parser kept as stack
 /// versions past its line. While `_def_modifier` and `_var_modifier` were
@@ -2087,8 +2084,9 @@ fn reparse_after_annotated_untyped_declaration_edits_matches_parse_from_scratch(
 /// comes before a type (a closure parameter with a default, a classic for's
 /// local, a lowercase type, a blank final before a call with a closure on
 /// the next line, after an annotation, in a method's body and in a
-/// closure's), and `{ }` and `<` make the line after a declaration go on
-/// with it.
+/// closure's), plus modified locals in a method body and a modified
+/// multi-assignment (#130), and `{ }` and `<` make the line after a
+/// declaration go on with it.
 #[test]
 fn reparse_after_def_and_var_modifier_edits_matches_parse_from_scratch() {
     assert_every_edit_reparses(
@@ -2108,6 +2106,7 @@ fn reparse_after_def_and_var_modifier_edits_matches_parse_from_scratch() {
             "@A final String s = 'a'\nvar y = 1\nvar z = 2\n",
             "def m() {\n  final List<String> s = []\n  var y = 1\n}\n",
             "x = { final String s = 'a'\n  var y = 1\n}\n",
+            "void m() {\n  @Field static int x = 1\n  static String s\n}\nstatic def (a, b) = l\n",
         ],
         &[
             "", " ", "\n", "static ", "final ", "def ", "var ", "@A ", "String ", "=", "(", "{ }",

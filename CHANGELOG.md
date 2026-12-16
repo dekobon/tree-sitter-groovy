@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   line stays the name `yield` and a `return_statement`. STATE_COUNT 7647
   (from 7643), LARGE_STATE_COUNT 2735 (from 2731); no conflict and no
   external token is added. (#124)
+- Modifiers other than `final` on `local_variable_declaration` and
+  `multi_assignment_declaration` wherever a statement or a `for` init
+  starts (`void m() { @Field static int x = 1 }`,
+  `def a = { @Field public List awe = [1, 2, 3] }`,
+  `def m() { final @A static int x = 1; static String s }`,
+  `static def (a, b) = l`, `@Field static final def (int a, String b) = …`,
+  `static final var (c, d) = l`), matching Apache's
+  `localVariableDeclaration` (`variableDeclaration[0]`). STATE_COUNT 7651
+  (from 7647), LARGE_STATE_COUNT 2731 (from 2735); no external token is
+  added. (#130)
 
 ### Changed
 
@@ -28,6 +38,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   of `return` followed by `expr` as a second statement, and a bare
   `yield return` a `yield_statement` of `return` with no `ERROR` (it now
   misses its value). (#124)
+- **BREAKING:** A script statement whose modifiers hold one other than
+  `final` (`@Field static final String FOO = 'x'`,
+  `@Field static def x = 1`, `static count = 0`) is now a
+  `local_variable_declaration` rather than a `field_declaration` (its
+  typed forms carry `type`, `name` and `value` fields directly on
+  `local_variable_declaration`, as `@Field final String FOO = 'x'` does,
+  and its declared names are captured as `@variable` in `highlights.scm`
+  and `@local.definition.var` in `locals.scm` rather than `@property`,
+  `@local.definition.field` and `@definition.field`), and
+  `node-types.json` removes `field_declaration` from `source_file`'s
+  children. (#130)
 
 ## [0.8.0] - 2026-12-13
 
