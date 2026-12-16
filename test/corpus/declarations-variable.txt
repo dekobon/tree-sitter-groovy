@@ -776,13 +776,20 @@ Multi-assignment with annotations alone is not accepted
 ---
 
 ==================
-Multi-assignment with static where a statement starts is not accepted
-:error
+Multi-assignment with static where a statement starts
 ==================
 
 static def (a, b) = l
 
 ---
+
+(source_file
+  (multi_assignment_declaration
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (identifier)))
 
 ==================
 Multi-assignment with var in a class body
@@ -4866,7 +4873,7 @@ def m() {
         body: (class_body)))))
 
 ==================
-A modifier after final and annotations in a script is a field
+A modifier after final and annotations in a script is a local
 ==================
 
 final @A static int x = 1
@@ -4874,14 +4881,13 @@ final @A static int x = 1
 ---
 
 (source_file
-  (field_declaration
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))
     type: (type_identifier)
-    (variable_declarator
-      name: (identifier)
-      value: (number_literal))))
+    name: (identifier)
+    value: (number_literal)))
 
 ==================
 A keyword after final and annotations where a statement starts is an error
@@ -4893,8 +4899,7 @@ final @A while = 1
 ---
 
 ==================
-Modifiers other than final before a typed local in a block are not accepted
-:error
+Modifiers other than final before a typed local in a block
 ==================
 
 def m() {
@@ -4903,9 +4908,21 @@ def m() {
 
 ---
 
+(source_file
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block
+      (local_variable_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        type: (type_identifier)
+        name: (identifier)
+        value: (number_literal)))))
+
 ==================
-Static before a blank typed local in a block is not accepted
-:error
+Static before a blank typed local in a block
 ==================
 
 def m() {
@@ -4913,4 +4930,249 @@ def m() {
 }
 
 ---
+
+(source_file
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block
+      (local_variable_declaration
+        type: (type_identifier)
+        name: (identifier)))))
+
+==================
+Modified locals in a script, a method, a closure and a for init (#130)
+==================
+
+@Field static final String FOO = 'x'
+@Field private static final String BAR = 'y'
+@Field public static final List<String> XS = ['a']
+@Field static BAZ = 'z'
+@Field static def QUX = 'w'
+@Field private String NAME = 'n'
+@Field volatile int n = 0
+@groovy.transform.Field static final String FULL = 'f'
+static final String PLAIN = 'p'
+private int f = 1
+@Field
+static final String LINE_BREAK = 'l'
+@Field static String 名前 = 'jp'
+@Field static r = foo a: 1, b: 2 { it }
+void m() {
+  @Field static int x = 1
+  static void foo() { }
+  static bar(a) { a }
+  static String s
+  static String t = 'a'
+}
+def a = { @Field public List awe = [1, 2, 3] }
+for (static int i = 0; i < n; i++) { }
+for (static def (p, q) = l; p < q; p++) { }
+@Field static final def (int u, String v) = [1, 'x']
+static final var (c, d) = l
+static def @A (e, g) = m
+
+---
+
+(source_file
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (generic_type
+      base: (type_identifier)
+      arguments: (type_arguments
+        (type_identifier)))
+    name: (identifier)
+    value: (list_literal
+      (string_literal)))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (string_literal)))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (string_literal)))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (number_literal))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)
+        (identifier)
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (number_literal))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (command_chain
+        receiver: (identifier)
+        argument: (named_argument
+          key: (identifier)
+          value: (number_literal))
+        argument: (named_argument
+          key: (identifier)
+          value: (method_invocation
+            function: (number_literal)
+            closure: (closure
+              (expression_statement
+                (identifier))))))))
+  (method_declaration
+    return_type: (type_identifier)
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block
+      (local_variable_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        type: (type_identifier)
+        name: (identifier)
+        value: (number_literal))
+      (method_declaration
+        return_type: (type_identifier)
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block))
+      (method_declaration
+        name: (identifier)
+        parameters: (formal_parameters
+          (formal_parameter
+            name: (identifier)))
+        body: (block
+          (expression_statement
+            (identifier))))
+      (local_variable_declaration
+        type: (type_identifier)
+        name: (identifier))
+      (local_variable_declaration
+        type: (type_identifier)
+        name: (identifier)
+        value: (string_literal))))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (closure
+        (local_variable_declaration
+          (annotation
+            name: (qualified_name
+              (identifier)))
+          type: (type_identifier)
+          name: (identifier)
+          value: (list_literal
+            (number_literal)
+            (number_literal)
+            (number_literal))))))
+  (for_statement
+    init: (local_variable_declaration
+      type: (type_identifier)
+      name: (identifier)
+      value: (number_literal))
+    condition: (binary_expression
+      left: (identifier)
+      right: (identifier))
+    update: (update_expression
+      operand: (identifier))
+    body: (block))
+  (for_statement
+    init: (multi_assignment_declaration
+      (variable_declarator
+        name: (identifier))
+      (variable_declarator
+        name: (identifier))
+      value: (identifier))
+    condition: (binary_expression
+      left: (identifier)
+      right: (identifier))
+    update: (update_expression
+      operand: (identifier))
+    body: (block))
+  (multi_assignment_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      type: (type_identifier)
+      name: (identifier))
+    (variable_declarator
+      type: (type_identifier)
+      name: (identifier))
+    value: (list_literal
+      (number_literal)
+      (string_literal)))
+  (multi_assignment_declaration
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (identifier))
+  (multi_assignment_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (identifier)))
 

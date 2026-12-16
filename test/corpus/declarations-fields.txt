@@ -975,7 +975,7 @@ class C {
         body: (block)))))
 
 ==================
-Script fields after a modifier other than final
+Script locals after a modifier other than final
 ==================
 
 @Field static Integer shortDelay = 333
@@ -989,41 +989,38 @@ def g() { shortDelay }
 ---
 
 (source_file
-  (field_declaration
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))
     type: (type_identifier)
-    (variable_declarator
-      name: (identifier)
-      value: (number_literal)))
-  (field_declaration
+    name: (identifier)
+    value: (number_literal))
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))
     type: (type_identifier)
-    (variable_declarator
-      name: (identifier)
-      value: (number_literal)))
-  (field_declaration
+    name: (identifier)
+    value: (number_literal))
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))
     type: (type_identifier)
-    (variable_declarator
-      name: (identifier)
-      value: (map_literal
-        (map_entry
-          key: (identifier)
-          value: (map_literal
-            (map_entry
-              key: (identifier)
-              value: (string_literal
-                (string_fragment)))
-            (map_entry
-              key: (identifier)
-              value: (number_literal)))))))
-  (field_declaration
+    name: (identifier)
+    value: (map_literal
+      (map_entry
+        key: (identifier)
+        value: (map_literal
+          (map_entry
+            key: (identifier)
+            value: (string_literal
+              (string_fragment)))
+          (map_entry
+            key: (identifier)
+            value: (number_literal))))))
+  (local_variable_declaration
     (variable_declarator
       name: (identifier)
       value: (number_literal)))
@@ -1081,7 +1078,7 @@ static void main(String[] args) { }
     body: (block)))
 
 ==================
-Script fields with def or var after their modifiers
+Script locals with def or var after their modifiers
 ==================
 
 @Field static def x = 1
@@ -1093,34 +1090,33 @@ static def y = 3
 ---
 
 (source_file
-  (field_declaration
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))
     (variable_declarator
       name: (identifier)
       value: (number_literal)))
-  (field_declaration
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))
     type: (type_identifier)
-    (variable_declarator
-      name: (identifier)
-      value: (string_literal
-        (string_fragment))))
-  (field_declaration
+    name: (identifier)
+    value: (string_literal
+      (string_fragment)))
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))
     (variable_declarator
       name: (identifier)
       value: (number_literal)))
-  (field_declaration
+  (local_variable_declaration
     (variable_declarator
       name: (identifier)
       value: (number_literal)))
-  (field_declaration
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))
@@ -1128,12 +1124,11 @@ static def y = 3
       base: (type_identifier)
       arguments: (type_arguments
         (type_identifier)))
-    (variable_declarator
-      name: (identifier)
-      value: (list_literal))))
+    name: (identifier)
+    value: (list_literal)))
 
 ==================
-A script field's type and name on two lines are one declaration, as after final (known divergence)
+A modified local's type and name on two lines are one declaration (known divergence)
 ==================
 
 @Field static Foo
@@ -1142,17 +1137,16 @@ bar = 1
 ---
 
 (source_file
-  (field_declaration
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))
     type: (type_identifier)
-    (variable_declarator
-      name: (identifier)
-      value: (number_literal))))
+    name: (identifier)
+    value: (number_literal)))
 
 ==================
-Script fields with several declarators
+Script locals with modifiers and several declarators
 ==================
 
 @Field static int a = 1, b = 2
@@ -1162,24 +1156,22 @@ static c = 1, d
 ---
 
 (source_file
-  (field_declaration
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))
     type: (type_identifier)
-    (variable_declarator
-      name: (identifier)
-      value: (number_literal))
-    (variable_declarator
-      name: (identifier)
-      value: (number_literal)))
-  (field_declaration
+    name: (identifier)
+    value: (number_literal)
+    name: (identifier)
+    value: (number_literal))
+  (local_variable_declaration
     (variable_declarator
       name: (identifier)
       value: (number_literal))
     (variable_declarator
       name: (identifier)))
-  (field_declaration
+  (local_variable_declaration
     (annotation
       name: (qualified_name
         (identifier)))

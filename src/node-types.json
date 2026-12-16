@@ -15515,10 +15515,6 @@
           "named": true
         },
         {
-          "type": "field_declaration",
-          "named": true
-        },
-        {
           "type": "for_in_statement",
           "named": true
         },

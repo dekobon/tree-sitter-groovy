@@ -297,3 +297,17 @@ foo()
 // <- attribute
 // ^ attribute
 //      ^ keyword.control
+
+// #130: modified local declarations in a script capture modifiers, types and
+// variable names as local_variable_declaration.
+@Field static final String FOO = 'x'
+// <- attribute
+// ^ attribute
+//     ^ keyword.modifier
+//            ^ keyword.modifier
+//                  ^ type
+//                         ^ variable
+@Field static def bar = 1
+//     ^ keyword.modifier
+//            ^ keyword
+//                ^ variable

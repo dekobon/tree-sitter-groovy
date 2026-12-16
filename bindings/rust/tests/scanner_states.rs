@@ -190,3 +190,28 @@ fn contextual_type_name_is_valid_where_a_header_keyword_may_be_a_declarations_ty
          {without_declaration:?}",
     );
 }
+
+/// §6.21 — `after_final_modifier` tells the state after `final` (where
+/// `for (final` and `{ final` are decided) from the state after annotations
+/// alone by `!valid_symbols[VAR_NAMES_KEYWORD]`, as annotations alone leave
+/// `_var_names_keyword` valid (`@A var (a, b) = l`). Were `_var_names_keyword`
+/// valid after `final` too, no state with `_closure_parameters_start` would
+/// satisfy `after_final_modifier`, and `{ final String a = 1 -> a }` would
+/// emit `_declaration_start`.
+#[test]
+fn after_final_modifier_matches_states_where_closure_parameters_may_start() {
+    let parser = read_repo_file("src/parser.c");
+    let states = external_scanner_states(&parser);
+    let after_final = |entry: &str| {
+        is_valid(entry, "type_start")
+            && !is_valid(entry, "command_statement_start")
+            && !is_valid(entry, "var_names_keyword")
+    };
+    assert!(
+        !states_where(&states, |entry| {
+            after_final(entry) && is_valid(entry, "closure_parameters_start")
+        })
+        .is_empty(),
+        "no external scanner state satisfies after_final_modifier with _closure_parameters_start",
+    );
+}
