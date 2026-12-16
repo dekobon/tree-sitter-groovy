@@ -149,6 +149,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "yield_return_statement"
+        },
+        {
+          "type": "SYMBOL",
           "name": "try_statement"
         },
         {
@@ -3548,6 +3552,32 @@
           }
         ]
       }
+    },
+    "yield_return_statement": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_yield_keyword"
+          },
+          "named": false,
+          "value": "yield"
+        },
+        {
+          "type": "STRING",
+          "value": "return"
+        },
+        {
+          "type": "FIELD",
+          "name": "value",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_expression"
+          }
+        }
+      ]
     },
     "assert_statement": {
       "type": "PREC_RIGHT",

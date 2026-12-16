@@ -47,8 +47,8 @@ The default branch is **`main`**.
     (§6.13), each only before the declaration it opens, and `var`,
     `yield`, `in` and `as` (§6.16), only before a declared name, a
     modifier or an annotation, or a multi-assignment's names (`var`),
-    an expression (for `yield`, one that starts on its line), or a
-    type; and such a word as a named argument's key;
+    an expression (for `yield`, one or `return` that starts on its
+    line), or a type; and such a word as a named argument's key;
   - the key of a named argument in a parenthesis-free call, on the
     call's line and before a single `:` that only spaces, tabs, line
     escapes and block comments (which may span lines) separate from it

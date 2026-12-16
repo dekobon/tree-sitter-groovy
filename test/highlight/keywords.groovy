@@ -142,6 +142,10 @@ x::case
 yield 42
 // <- keyword.control
 
+yield return 42
+// <- keyword.control
+//    ^ keyword.control
+
 record Q(int x) { }
 // <- keyword
 

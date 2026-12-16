@@ -2188,3 +2188,65 @@ fn reparse_after_contextual_type_edit_sequences_matches_parse_from_scratch() {
         );
     }
 }
+
+/// #124: `yield return expr` in an async generator, with edits that insert or
+/// remove `return`, replace the space between `yield` and `return` with a line
+/// break and back, change trivia after `return`, or continue the closure or
+/// lambda value on the next line after its `}`.
+const YIELD_RETURN_EDIT_SEQUENCES: &[(&str, &[Edit], &str)] = &[
+    (
+        "yield x\n",
+        &[(6, 0, "return "), (6, 7, "")],
+        "(source_file (yield_statement (identifier)))",
+    ),
+    (
+        "yield return 1\n",
+        &[(5, 1, "\n"), (5, 1, " ")],
+        "(source_file (yield_return_statement value: (number_literal)))",
+    ),
+    (
+        "yield return 1\n",
+        &[(12, 1, " // c\n  "), (12, 8, " ")],
+        "(source_file (yield_return_statement value: (number_literal)))",
+    ),
+    (
+        "yield return\n{ x }\nfoo()\n",
+        &[(18, 0, ".call()"), (18, 7, "")],
+        "(source_file (yield_return_statement value: (closure \
+         (expression_statement (identifier)))) (expression_statement \
+         (method_invocation function: (identifier) arguments: (argument_list))))",
+    ),
+    (
+        "yield return\n(x) -> { x }\nfoo()\n",
+        &[(25, 0, ".call()"), (25, 7, "")],
+        "(source_file (yield_return_statement value: (lambda_expression \
+         parameters: (formal_parameters (formal_parameter name: (identifier))) \
+         body: (block (expression_statement (identifier))))) \
+         (expression_statement (method_invocation function: (identifier) \
+         arguments: (argument_list))))",
+    ),
+];
+
+#[test]
+fn reparse_after_yield_return_edits_matches_parse_from_scratch() {
+    let mut parser = parser();
+    for &(text, edits, expected) in YIELD_RETURN_EDIT_SEQUENCES {
+        let (edited, incremental, fresh) = reparse_sequence(&mut parser, text, edits);
+        assert_eq!(fresh.root_node().to_sexp(), expected, "{edited:?}");
+        assert_eq!(
+            dumped(&incremental),
+            dumped(&fresh),
+            "after the edits of {text:?}: {edited:?}",
+        );
+    }
+    assert_every_edit_reparses(
+        &[
+            "yield return x\ndef y = 1\n",
+            "yield return\n1\n",
+            "yield\nreturn 1\n",
+            "yield return\n{ x }\nfoo()\n",
+            "yield return\n(x) -> { x }\nfoo()\n",
+        ],
+        &["", " ", "\n", "return ", "// c\n", "/* c */", ".call()"],
+    );
+}

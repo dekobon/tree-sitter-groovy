@@ -150,3 +150,169 @@ def r = switch (v) {
               (yield_statement
                 (block_comment)
                 (identifier)))))))))
+
+==================
+Yield return in async generator closure
+==================
+
+def dealCards = async {
+    for (suit in suits) {
+        for (rank in ranks) {
+            yield return "$rank$suit"
+        }
+    }
+}
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (method_invocation
+        function: (identifier)
+        closure: (closure
+          (for_in_statement
+            variable: (identifier)
+            value: (identifier)
+            body: (block
+              (for_in_statement
+                variable: (identifier)
+                value: (identifier)
+                body: (block
+                  (yield_return_statement
+                    value: (string_literal
+                      (gstring_dollar_interpolation
+                        value: (identifier))
+                      (gstring_dollar_interpolation
+                        value: (identifier)))))))))))))
+
+==================
+Yield return at top level and in switch expression
+==================
+
+yield return i * 2
+switch (x) {
+    case 1 -> yield return a
+    case 2: yield return b
+}
+
+---
+
+(source_file
+  (yield_return_statement
+    value: (binary_expression
+      left: (identifier)
+      right: (number_literal)))
+  (expression_statement
+    (switch_expression
+      value: (identifier)
+      body: (switch_block
+        (switch_arrow_case
+          value: (number_literal)
+          body: (yield_return_statement
+            value: (identifier)))
+        (switch_case
+          value: (number_literal)
+          (yield_return_statement
+            value: (identifier)))))))
+
+==================
+Yield return line breaks and trivia
+==================
+
+yield return
+  1
+yield return // c
+  2
+yield \
+  return 3
+yield /*
+*/ return 4
+yield
+return 5
+
+---
+
+(source_file
+  (yield_return_statement
+    value: (number_literal))
+  (yield_return_statement
+    (line_comment)
+    value: (number_literal))
+  (yield_return_statement
+    value: (number_literal))
+  (yield_return_statement
+    (block_comment)
+    value: (number_literal))
+  (expression_statement
+    (identifier))
+  (return_statement
+    (number_literal)))
+
+==================
+Yield return with closure, lambda, slashy string and command boundaries
+==================
+
+yield return
+  { x }
+yield return (x) -> x
+yield return (foo 1)
+yield return /a/
+foo { yield return /}/ }.bar()
+yield return foo 1
+
+---
+
+(source_file
+  (yield_return_statement
+    value: (closure
+      (expression_statement
+        (identifier))))
+  (yield_return_statement
+    value: (lambda_expression
+      parameters: (formal_parameters
+        (formal_parameter
+          name: (identifier)))
+      body: (identifier)))
+  (yield_return_statement
+    value: (parenthesized_expression
+      (command_chain
+        receiver: (identifier)
+        argument: (number_literal))))
+  (yield_return_statement
+    value: (string_literal
+      (string_fragment)))
+  (expression_statement
+    (method_invocation
+      function: (field_access
+        object: (method_invocation
+          function: (identifier)
+          closure: (closure
+            (yield_return_statement
+              value: (string_literal
+                (string_fragment)))))
+        field: (identifier))
+      arguments: (argument_list)))
+  (yield_return_statement
+    value: (identifier))
+  (expression_statement
+    (number_literal)))
+
+==================
+Bare yield return at the end of a block or input misses its value
+==================
+
+{
+    yield return
+}
+yield return
+
+---
+
+(source_file
+  (block
+    (yield_return_statement
+      (MISSING identifier)))
+  (yield_return_statement
+    (MISSING identifier)))

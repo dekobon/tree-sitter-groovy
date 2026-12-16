@@ -510,7 +510,7 @@ fix relative to *both* parent grammars.
 | `try` / `catch` / `finally` | port | |
 | Multi-catch | **new** | `catch (Foo \| Bar e)`. Closes murtaza64 #39. A catch parameter takes `final` and `def`, `var` or a type. |
 | Try-with-resources | **new** | `try (Foo f = …) { … }`; a resource takes `final` and `def`, `var` or a type. |
-| `return`, `break`, `continue`, `yield` | port + fix | break/continue accept an optional label. The value of `return` and the label must start on the keyword's line, as in Groovy: a line break after the keyword ends the statement (§6.23). `yield` is a keyword before an expression wherever a statement starts, not only in a switch expression, and a name elsewhere (§6.16). |
+| `return`, `break`, `continue`, `yield` | port + fix | break/continue accept an optional label. The value of `return` and the label must start on the keyword's line, as in Groovy: a line break after the keyword ends the statement (§6.23). `yield` is a keyword before an expression or `return` on its line wherever a statement starts, not only in a switch expression, and a name elsewhere (§6.16); `yield return expr` (Groovy 6 `#yieldReturnStmtAlt`, `YIELD RETURN NL* expression`) is a `yield_return_statement` with a `value` field, whose value may start on a later line. |
 | `throw` | port | |
 | `assert e`, `assert e : msg` and `assert e, msg` | port from murtaza64 + fix | power-assertion shape; the message's separator is `:` or `,`, on either line, as Apache's `assertStatement` takes `NL* (COLON \| COMMA) NL*`. |
 | Labeled statement | port from murtaza64 | `name: statement`. Disambiguation vs. map literal in §5.3. |
@@ -642,7 +642,8 @@ enabled). Each appears in only one position-specific rule:
 - `var` — replaces `def` as a declaration type token.
 - `record`, `trait`, `sealed`, `non-sealed`, `permits` —
   class-declaration keywords, prefixes and clauses.
-- `yield` — switch-expression branch.
+- `yield` — switch-expression branch, and `yield return` in an async
+  generator.
 - `async` — closure/lambda prefix (`async closureOrLambdaExpression`).
 - `await` — unary prefix on an expression or expression list.
 - `defer` — block prefix.
@@ -745,7 +746,8 @@ The resolution we adopt:
    `variableInitializer` (through `enhancedStatementExpression`), the
    right side of `#assignmentExprAlt` and of
    `#multipleAssignmentExprAlt`, `expressionInPar` and `lambdaBody`.
-   An operand and the value of `return`, `throw`, `assert` or `yield`
+   An operand and the value of `return`, `throw`, `assert`, `yield` or
+   `yield return`
    take an `expression`, so `return foo 1` is rejected by Groovy and is
    `return foo` followed by `1` here. The
    grammar accepts a command chain as a statement, and as a value: of
@@ -3724,15 +3726,17 @@ spaces, tabs, line escapes, line breaks, block and line comments:
                      `=` that is not `==` or `=~`.
   YIELD_KEYWORD,     an expression starts, for YIELD_KEYWORD on the
   IN_KEYWORD         word's line (past spaces, tabs, line escapes and
-                     block comments only): a name other than
-                     `instanceof` followed by a type, a digit, a quote,
-                     `[`, `{` or `~`; `(` unless `)` follows it; `!`
-                     unless `=` or `instanceof`, whitespace and a type
-                     follow it; `+` or `-` unless `=` or `>` follows it,
-                     and `++` or `--` only when an expression starts
-                     after it on its line (spaces, tabs, line escapes
-                     and block comments only); `/` (a slashy string)
-                     unless a space or `=` follows it.
+                     block comments only): a name (`return` included,
+                     which opens `yield_return_statement` after
+                     `yield`) other than `instanceof` followed by a
+                     type, a digit, a quote, `[`, `{` or `~`; `(`
+                     unless `)` follows it; `!` unless `=` or
+                     `instanceof`, whitespace and a type follow it; `+`
+                     or `-` unless `=` or `>` follows it, and `++` or
+                     `--` only when an expression starts after it on
+                     its line (spaces, tabs, line escapes and block
+                     comments only); `/` (a slashy string) unless a
+                     space or `=` follows it.
   AS_KEYWORD         a name, the start of a type, follows.
 Each token is the word alone; the look-ahead is not kept. On any other
 input return false; the in-grammar lexer then reads the word as
@@ -3769,7 +3773,11 @@ so the value of `yield` starts on its line, as that of `return` does
 (§6.23): `yield` then `x` on the next line is the name `yield` and the
 name `x`, as in Groovy 3 too, which has no `yield` statement, and so is
 `yield // c` or `yield /* c */` before the line break. It was a
-`yield_statement` of `x`, at v0.6.0 as well. The binary `in` takes
+`yield_statement` of `x`, at v0.6.0 as well. Groovy 6's `#yieldReturnStmtAlt`
+is `YIELD RETURN NL* expression`, so `return` starts on `yield`'s line
+and is read as the keyword of `yield_return_statement`, whose `value` may
+start on a later line (`yield return` then `1`); `yield` then `return 1`
+on the next line stays the name `yield` and `return 1`. The binary `in` takes
 `nls` after it, so its operand may start on a later line.
 
 The grammar binds the tokens as `alias($._var_keyword, 'var')` and so
