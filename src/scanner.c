@@ -2424,9 +2424,9 @@ static bool instanceof_test_follows(TSLexer *lexer, bool no_close_ahead) {
 // The keyword that `expression_follows` decides, as each takes what follows
 // it in its own way (SPECIFICATION.md §6.16).
 typedef enum {
-    // `yield`, whose value starts on its line (Apache's `YIELD expression`
-    // has no `nls`), and where a `/` before whitespace divides
-    // (`yield / 2`).
+    // `yield`, whose value or `return` starts on its line (Apache's
+    // `YIELD expression` and `YIELD RETURN` have no `nls`), and where a
+    // `/` before whitespace divides (`yield / 2`).
     EXPRESSION_AFTER_YIELD,
     // The binary `in`, which takes `nls` after it, and after which no
     // division may follow, so that a `/` opens a slashy string as where an
@@ -2778,11 +2778,12 @@ static bool scan_contextual_word(
         return (valid_symbols[VAR_KEYWORD] || valid_symbols[VAR_NAMES_KEYWORD])
             && scan_var(lexer, valid_symbols, no_close_ahead);
     }
-    // Apache's `yieldStatement` is `YIELD expression`, with no `nls`, in
-    // 4.0.x to master, so its value starts on the line of `yield`, past
-    // spaces, line escapes and block comments: `yield` then `x` on the next
-    // line are two names, as in Groovy 3, which has no `yield` statement.
-    // The binary `in` takes `nls` after it.
+    // Apache's `yieldStatement` is `YIELD expression` and
+    // `#yieldReturnStmtAlt` is `YIELD RETURN NL* expression`, with no `nls`
+    // after `YIELD`, in 4.0.x to master, so its value or `return` starts on
+    // the line of `yield`, past spaces, line escapes and block comments:
+    // `yield` then `x` on the next line are two names, as in Groovy 3,
+    // which has no `yield` statement. The binary `in` takes `nls` after it.
     if (word_is(word, len, "yield")) {
         lexer->result_symbol = YIELD_KEYWORD;
         return valid_symbols[YIELD_KEYWORD]

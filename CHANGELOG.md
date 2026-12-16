@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- Groovy 6's `yield return expr` in an async generator (`#yieldReturnStmtAlt`:
+  `YIELD RETURN NL* expression`): a `yield_return_statement` with a
+  `value` field (`yield return "$rank$suit"`, `yield return i * 2`),
+  accepted wherever a statement starts, as `yield_statement` is. `return`
+  starts on `yield`'s line (`SPECIFICATION.md` §6.16) and is captured as
+  `@keyword.control`; the value may start on a later line
+  (`yield return` then `1`). `yield` followed by `return 1` on the next
+  line stays the name `yield` and a `return_statement`. STATE_COUNT 7647
+  (from 7643), LARGE_STATE_COUNT 2735 (from 2731); no conflict and no
+  external token is added. (#124)
+
+### Changed
+
+- **BREAKING:** `yield return expr` is now a `yield_return_statement`
+  whose `value` is `expr`, where `return` after `yield` had no action and
+  lexed as an `identifier`, making `yield return expr` a `yield_statement`
+  of `return` followed by `expr` as a second statement, and a bare
+  `yield return` a `yield_statement` of `return` with no `ERROR` (it now
+  misses its value). (#124)
+
 ## [0.8.0] - 2026-12-13
 
 ### Added

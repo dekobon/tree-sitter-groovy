@@ -1646,6 +1646,7 @@ module.exports = grammar({
       $.throw_statement,
       $.assert_statement,
       $.yield_statement,
+      $.yield_return_statement,
       $.try_statement,
       $.synchronized_statement,
       $.class_declaration,
@@ -2092,6 +2093,16 @@ module.exports = grammar({
       alias($._yield_keyword, 'yield'),
       $._expression,
     )),
+
+    // §4 — `yield return expr` in a Groovy 6 async generator
+    // (Apache `#yieldReturnStmtAlt`: `YIELD RETURN NL* expression`).
+    // `return` starts on `yield`'s line (§6.16); the value may start
+    // on a later line.
+    yield_return_statement: $ => seq(
+      alias($._yield_keyword, 'yield'),
+      'return',
+      field('value', $._expression),
+    ),
 
     // §4 — power-assert: `assert e`, `assert e : msg` or `assert e, msg`
     // (Apache `assertStatement` takes `COLON | COMMA`). The colon
