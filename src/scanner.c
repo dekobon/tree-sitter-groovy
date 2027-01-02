@@ -180,6 +180,8 @@ enum TokenType {
     CLOSURE_CAST_CLOSE,
     CLOSURE_CAST_DOT,
     CONTEXTUAL_TYPE_NAME,
+    VAL_KEYWORD,
+    VAL_NAMES_KEYWORD,
     ERROR_SENTINEL,
 };
 
@@ -545,6 +547,7 @@ static bool array_dimensions_follow(
     bool no_close_ahead
 );
 static bool is_contextual_word(const char *word, unsigned len);
+static bool is_var_or_val(const char *word, unsigned len);
 static bool annotated_declaration_follows(TSLexer *lexer, bool no_close_ahead);
 static bool formal_parameters_follow(TSLexer *lexer, bool no_close_ahead);
 static inline bool contextual_word_may_start(
@@ -717,7 +720,7 @@ static bool read_member_accesses(
 // read the name twice, so ARRAY_VALUE_START is decided here as well when
 // `wants_array` is set.
 //
-// §6.16 — the same name may be `var`, `yield`, `in` or `as`, after a
+// §6.16 — the same name may be `var`, `val`, `yield`, `in` or `as`, after a
 // statement's first name (`it in xs`, `it as T`). Its keyword must end
 // at the word, and whether it is a key is known only past the spaces
 // after it (`foo in : 1`), so the word ends the token in either case:
@@ -941,7 +944,7 @@ static bool name_may_be_argument(const char *word, unsigned len, int32_t next) {
 // `yield`, `record`, `trait` and `sealed`. `foo var x` is left as before,
 // `foo` and the declaration `var x`; Groovy reads `foo(var).x`.
 static bool is_declaring_word(const char *word, unsigned len) {
-    return word_is(word, len, "var") || word_is(word, len, "yield")
+    return is_var_or_val(word, len) || word_is(word, len, "yield")
         || word_is(word, len, "record") || word_is(word, len, "trait")
         || word_is(word, len, "sealed");
 }
@@ -1318,7 +1321,7 @@ static bool parameters_follow(
             annotation_name = after_annotation_prefix;
             continued = annotation_name || is_modifier_word(word, len)
                 || word_is(word, len, "def");
-            var_word = element_start && word_is(word, len, "var");
+            var_word = element_start && is_var_or_val(word, len);
             element_start = false;
             continue;
         }
@@ -2434,6 +2437,20 @@ typedef enum {
     EXPRESSION_AFTER_IN,
 } ExpressionAfter;
 
+// SPECIFICATION.md §6.16 — right after a `/` that opens no comment: whether
+// it opens a slashy string. After `in` no division may follow, so it does
+// as where an operand starts: one that starts with a space or runs across
+// lines (`x in / a/`), as Groovy's lexer reads it. After `yield` a space
+// keeps the division (`yield / 2`).
+static bool slashy_expression_follows(TSLexer *lexer, ExpressionAfter after) {
+    int32_t c = lexer->lookahead;
+    if (lexer->eof(lexer) || c == '=' || c == '/') {
+        return false;
+    }
+    return !is_whitespace(c)
+        || (after == EXPRESSION_AFTER_IN && slashy_operand_follows(lexer));
+}
+
 // SPECIFICATION.md §6.16 — whether an expression starts here, after
 // Groovy's trivia, line breaks and comments included after `in`: what
 // `in` needs after it to be a keyword, and `yield`, on its line. The
@@ -2462,17 +2479,7 @@ static bool expression_follows(
         }
         int32_t c = lexer->lookahead;
         if (slash) {
-            if (lexer->eof(lexer) || c == '=' || c == '/') {
-                return false;
-            }
-            // After `in` no division may follow, so the `/` opens a slashy
-            // string as where an operand starts: one that starts with a
-            // space or runs across lines (`x in / a/`), as Groovy's lexer
-            // reads it. After `yield` a space keeps the division
-            // (`yield / 2`).
-            return !is_whitespace(c)
-                || (after == EXPRESSION_AFTER_IN
-                    && slashy_operand_follows(lexer));
+            return slashy_expression_follows(lexer, after);
         }
         if (c == 'i') {
             return !instanceof_test_follows(lexer, no_close_ahead);
@@ -2613,6 +2620,40 @@ static bool names_after_paren_follow(TSLexer *lexer, bool no_close_ahead) {
     return lexer->lookahead != '=' && lexer->lookahead != '~';
 }
 
+// SPECIFICATION.md §6.16 — after `var` and `in`: whether the value of a
+// loop follows, which makes `var` the loop's variable (`for (var in xs)`,
+// `for (var in[1])`, `for (var in -xs)`). Otherwise `in` is the name that
+// `var` declares (`for (var in : xs)`, `var in = 1`). A second `in` is the
+// operator when a value follows it (`for (var in in xs)` loops with `in`),
+// and the value otherwise (`for (var in in)`). Asked only in a `for` header
+// or after `final`: where a statement or a member of a type starts, Groovy's
+// `var in xs` declares `xs` with the type `in`. The value may start on a
+// later line only where `newlines` says so, as a line break ends the
+// declaration `final var in`.
+static bool loop_value_follows(
+    TSLexer *lexer,
+    bool newlines,
+    bool no_close_ahead
+) {
+    bool slash = false;
+    if (!skip_header_trivia(lexer, newlines, no_close_ahead, NULL, &slash)) {
+        return false;
+    }
+    if (slash) {
+        return slashy_expression_follows(lexer, EXPRESSION_AFTER_IN);
+    }
+    if (is_line_break(lexer->lookahead)) {
+        return false;
+    }
+    if (is_identifier_start(lexer->lookahead)) {
+        char word[sizeof "in"];
+        unsigned len = read_word(lexer, word, sizeof word);
+        return !word_is(word, len, "in")
+            || !expression_follows(lexer, EXPRESSION_AFTER_IN, no_close_ahead);
+    }
+    return expression_follows(lexer, EXPRESSION_AFTER_IN, no_close_ahead);
+}
+
 // SPECIFICATION.md §6.16 — `var` declares the name that follows it, on
 // the line or a later one (`var x = 1`, `def f(var x)`), as it did when
 // the word was always a keyword. `var instanceof T` tests `var`, as in
@@ -2625,8 +2666,9 @@ static bool names_after_paren_follow(TSLexer *lexer, bool no_close_ahead) {
 // Groovy takes no declaration there: `return var` then `x` on the next
 // line returns `var`. Before `@` it is the keyword, which annotations may
 // follow (`var @A x = 1`). Before `(` it opens a multi-assignment: where `var`
-// alone may open one (VAR_NAMES_KEYWORD valid), only when the names, `)`
-// and `=` follow; after `final`, always. Anywhere else the word is a name.
+// alone may open one (VAR_NAMES_KEYWORD valid) and after `final`, `def` or a
+// modifier, only when the names, `)` and `=` follow. Anywhere else the word
+// is a name.
 // In a type body a name and `(` after `var` make it a method's return type,
 // as at v0.6.0 (`var m() { }`): Groovy 6's `methodDeclaration` takes the
 // modifier and its AST builder rejects the method, so the field the keyword
@@ -2653,6 +2695,14 @@ static bool scan_var(
                 && is_identifier_start(lexer->lookahead)) {
                 return false;
             }
+        } else if (word_is(word, len, "in") && valid_symbols[VAR_KEYWORD]
+                   && !valid_symbols[COMMAND_STATEMENT_START]
+                   && (!valid_symbols[VAR_NAMES_KEYWORD]
+                       || valid_symbols[DECLARATION_START])
+                   && loop_value_follows(lexer,
+                                         valid_symbols[VAR_NAMES_KEYWORD],
+                                         no_close_ahead)) {
+            return false;
         } else if (is_value_keyword(word, len, lexer->lookahead)
                    && !is_modifier_word(word, len)
                    && !word_is(word, len, "def")
@@ -2681,6 +2731,14 @@ static bool scan_var(
             && (!crossed_line
                 || annotated_declaration_follows(lexer, no_close_ahead));
     }
+    // A rest binding, in the names of a multi-assignment
+    // (`def (a, var *b) = l`), where no expression may start.
+    if (lexer->lookahead == '*') {
+        lexer->result_symbol = VAR_KEYWORD;
+        return valid_symbols[VAR_KEYWORD] && !valid_symbols[VAR_NAMES_KEYWORD]
+            && !valid_symbols[BARE_LAMBDA_START]
+            && !valid_symbols[DECLARATION_START];
+    }
     if (lexer->lookahead != '(') {
         return false;
     }
@@ -2688,18 +2746,23 @@ static bool scan_var(
         lexer->result_symbol = VAR_NAMES_KEYWORD;
         return names_assignment_follows(lexer, no_close_ahead);
     }
-    // After `final` the word before `(` is always the keyword
-    // (`final var (a, b) = l`). Where an expression may start as well
-    // (BARE_LAMBDA_START valid), as in the arguments of an enum's first
-    // constant, which may be a constructor's parameters, the parentheses
-    // call a method named `var` (`enum E { A(var(1)) }`).
+    // After `final`, `def` or a modifier, `(` opens the names
+    // (`final var (a, b) = l`) or the parameters of a method named `var`
+    // (`def var() { }`, `final var(x) { }`).
     lexer->result_symbol = VAR_KEYWORD;
-    return valid_symbols[VAR_KEYWORD] && !valid_symbols[BARE_LAMBDA_START];
+    return valid_symbols[VAR_KEYWORD] && !valid_symbols[BARE_LAMBDA_START]
+        && names_assignment_follows(lexer, no_close_ahead);
+}
+
+// Whether `word` is `var`, or Groovy 6's `val`, which Apache's grammar takes
+// wherever it takes `var` and which the scanner decides the same way.
+static bool is_var_or_val(const char *word, unsigned len) {
+    return word_is(word, len, "var") || word_is(word, len, "val");
 }
 
 // Whether `word` is one of the contextual keywords of §6.16.
 static bool is_contextual_word(const char *word, unsigned len) {
-    return word_is(word, len, "var") || word_is(word, len, "yield")
+    return is_var_or_val(word, len) || word_is(word, len, "yield")
         || word_is(word, len, "in") || word_is(word, len, "as");
 }
 
@@ -2724,7 +2787,7 @@ static inline bool contextual_word_may_start(
 }
 
 // Consumes the word that starts here for as long as it can still be
-// `var`, `yield`, `in`, `as` or `int`, and returns which of them it is,
+// `var`, `val`, `yield`, `in`, `as` or `int`, and returns which of them it is,
 // or NULL. The words that start a statement after another one (`if`,
 // `it`, `implementation`, `apply`) are turned down at their first or
 // second character, and are not read twice.
@@ -2747,7 +2810,9 @@ static const char *read_contextual_word(TSLexer *lexer) {
             return NULL;
     }
     for (const char *c = word; *c != '\0'; c++) {
-        if (lexer->lookahead != *c) {
+        if (word[0] == 'v' && *c == 'r' && lexer->lookahead == 'l') {
+            word = "val";
+        } else if (lexer->lookahead != *c) {
             return NULL;
         }
         advance(lexer);
@@ -2774,9 +2839,29 @@ static bool scan_contextual_word(
     const bool *valid_symbols,
     bool no_close_ahead
 ) {
-    if (word_is(word, len, "var")) {
-        return (valid_symbols[VAR_KEYWORD] || valid_symbols[VAR_NAMES_KEYWORD])
-            && scan_var(lexer, valid_symbols, no_close_ahead);
+    // `val` is valid wherever `var` is, since every rule takes either, so
+    // one decision serves both words.
+    if (is_var_or_val(word, len)) {
+        if (!valid_symbols[VAR_KEYWORD] && !valid_symbols[VAR_NAMES_KEYWORD]) {
+            return false;
+        }
+        if (!scan_var(lexer, valid_symbols, no_close_ahead)) {
+            // §6.17 — the word is a bare lambda's parameter. The empty
+            // BARE_LAMBDA_START would have to end before the word, which
+            // is read, so the token that spans it names the parameter.
+            if (!valid_symbols[BARE_LAMBDA_START] || lexer->lookahead != '-') {
+                return false;
+            }
+            advance(lexer);
+            lexer->result_symbol = CONTEXTUAL_KEY;
+            return valid_symbols[CONTEXTUAL_KEY] && lexer->lookahead == '>';
+        }
+        if (word_is(word, len, "val")) {
+            lexer->result_symbol = lexer->result_symbol == VAR_KEYWORD
+                ? VAL_KEYWORD
+                : VAL_NAMES_KEYWORD;
+        }
+        return true;
     }
     // Apache's `yieldStatement` is `YIELD expression` and
     // `#yieldReturnStmtAlt` is `YIELD RETURN NL* expression`, with no `nls`
@@ -4345,7 +4430,7 @@ static bool scan_statement_start(
             && scan_name_line_end(lexer, valid_symbols, declares, line_name,
                                   method_type, no_close_ahead);
     }
-    // `var`, `yield`, `in` or `as` whose own token was not valid here takes
+    // `var`, `val`, `yield`, `in` or `as` whose own token was not valid here takes
     // no name either: whether that token is valid depends on the token
     // before it (`in` and `as` follow an expression), which an incremental
     // reparse need not restore, so the reading would too.
@@ -5835,7 +5920,7 @@ static bool lambda_parameter_follows(
             // `var` names the parameter when nothing follows it
             // (`(var) -> var`), so it counts as a word, not a modifier.
             opening_modifier = modifiers_only
-                && (modifier || (first_word && word_is(word, len, "var")));
+                && (modifier || (first_word && is_var_or_val(word, len)));
             modifiers_only = opening_modifier;
             dots = 0;
         } else if (c == '.') {
@@ -7513,7 +7598,7 @@ bool tree_sitter_groovy_external_scanner_scan(
         lexer->result_symbol = SEALED_KEYWORD;
         return true;
     }
-    // §6.16 — `var`, `yield`, `in` and `as`. `int` is the one element
+    // §6.16 — `var`, `val`, `yield`, `in` and `as`. `int` is the one element
     // type name (§6.15) that shares a first letter with them, and it may
     // start a statement where `in` may follow the one before, so it is
     // decided here too; the array token is empty and ends here. Where a

@@ -21814,6 +21814,10 @@
     "named": true
   },
   {
+    "type": "val",
+    "named": false
+  },
+  {
     "type": "var",
     "named": false
   },

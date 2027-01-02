@@ -98,8 +98,8 @@ follows.
    stays a closure as in Groovy 3 and 4 (§3.2), and `(a) + b`, which
    stays the cast of `+b` as in Groovy 3 to 5 (§5.15). No tracking of
    Groovy 7+ syntax until it is released. Coverage of the syntax that
-   Groovy 5 and 6 added is incomplete: `async`, `await`, `defer` and
-   `val` have no construct and parse as names, and
+   Groovy 5 and 6 added is incomplete: `async`, `await` and `defer`
+   have no construct and parse as names, and
    `docs/divergences-from-spec.md` lists the other gaps.
 
 ---
@@ -497,7 +497,7 @@ fix relative to *both* parent grammars.
 | `sealed` / `non-sealed` / `permits` modifiers | **new** | parsed as modifier tokens that take a `permits` clause on class/interface. Groovy 4+. |
 | Method declaration | port from murtaza64 | `def` or type, optional throws clause. Modifiers alone also do (`private foo(x) { … }`), and at a script's top level and in a type body, annotations alone and modifiers with type parameters (`@Memoized fib(n) { … }`, `private <T> first(xs) { … }`), as in Apache's AstBuilder ("Modifiers or return type is required"). A script method of those two forms needs a body, and a block or a closure, which in Groovy declare no method, takes neither (`docs/divergences-from-spec.md` §34). In a class body `@A setX(a) { … }` is a constructor (#91). With no `def` and no return type the name is Apache's `methodName`, an identifier that is no keyword (§5.2) or a string with no interpolation (`@A 'a b'(n) { … }`; `@A "a${x}"(n) { … }` is an `ERROR`, §33 there) |
 | Method definition (with body) | port from murtaza64 | |
-| Multi-assignment | **new** | `def (a, b) = expr` is a `multi_assignment_declaration` (murtaza64 #22). `(a, b) = expr` is a `multi_assignment_expression` (#94), after Apache `#multipleAssignmentExprAlt`: two or more plain names, then `=` and no other operator, with line breaks allowed around the `=`. It is an expression, so it nests: `x = (a, b) = list`, `foo((a, b) = list)`, a `for` init, after `return`. Its names are `identifier`s rather than `variable_declarator`s, as nothing is declared. With one name, `(a) = x` is an `assignment_expression` of a parenthesized expression, as in Apache. A `(` that opens a line after an expression opens the next statement, as in Groovy (§6.18), so two multi-assignments on consecutive lines, `(a, b) = [1, 2]` then `(c, d) = [3, 4]`, are two statements, and so are the swap `def b = 2` then `(a, b) = [b, a]`. One line can be read as two statements: `def f(a, b) = [1, 2]`, which Groovy rejects, is a declaration of `f` followed by a multi-assignment. That reading of a method's head ends at its first `,` where the parentheses go on as a method's parameters, which the scanner reads there (§6.20), so `def f(a, b) { }` takes as many parse steps as before multi-assignments. The value of either form may be a parenthesis-free call, as Apache's `statementExpression` and `variableInitializer` allow: `(a, b) = f 3` and `def (a, b) = f 3` (§5.5, #95). The declaration form follows Apache's `variableDeclaration` with `typeNamePairs`: annotations, then `def`, `var` alone, `final` alone or with annotations (`final (a, b) = …`, `final @A (a, b) = …`, `@Field def (a, b) = …`, `var (a, b) = …`), or modifiers before `def` or `var` (`final def`, `final var`, `static def (a, b) = …`, `@Field static final def (int a, String b) = …`, `static final var (a, b) = …`, #130), with modifiers and annotations in any order after `def` or `var` (`def @A (a, b) = …`, `static def @A (a, b) = …`). `var(a, b)` and `var (a, b).foo()` call a method named `var`, as in Groovy (observed with Groovy 3): the scanner takes `var` alone as the keyword only when names, `)` and `=` follow (§6.16). A name may have a type (`typeNamePair`): `def (int a, String b) = …`, `final (List<String> xs, b) = …`. A typed name is a `variable_declarator` with a `type` field before its `name`; an untyped name keeps the `variable_declarator` with a `name` alone. Two Groovy 6 forms are accepted, after Groovy 6's `GroovyParser.g4` and `AstBuilder`; the Groovy 3 this grammar is checked against rejects both. A rest binding, `def (a, *b) = list` or `def (h, List<Integer> *t) = list`, is a node of its own, a `rest_declarator` with the optional `type` and the `name` of a typed name around its anonymous `*`, in any place of the list (`def (*init, last) = list`, `def (a, *b, c) = list`); the other names stay `variable_declarator`s. A keyed pair, `def (name: n, age: int a) = map`, is a `variable_declarator` with a `key` field before the optional `type` and the `name`. Groovy's list holds names or keyed pairs, not both; here one list takes both, so `def (name: n, b) = m` parses, which Groovy rejects (with a list of pairs alone, recovery from an error after the `=` could not go back into the list at a plain name, and a run of such errors took time quadratic in its length, `docs/divergences-from-spec.md` §29). A declaration whose `=` does not come, as while it is typed (`def (a, b)` before the next statement), is an error production: its `value` is a missing `identifier`, and the statements after it stay statements. Where a token that starts no statement stands in place of the `=` (`def (a, b) : l`), recovery wraps the names in an `ERROR` and reads on after `def`, and the statements after that line stay statements too. A `,` may follow a declaration without a value, with its `=` or without (`def (a, b) =,` or `def (a, b),` before `def c = 1`), so that the next line stays a statement; on one line, before a name and a `)`, the list goes on (`def (a, b) =, c) = 1` declares three names with an `ERROR`). A `,` after a value is an `ERROR`. The declaration is also a `for` init (`for (def (i, n) = [0, 5]; i < n; i++)`) and a member of a type body, Apache's `fieldDeclaration`, with the annotations and modifiers of a field and `def` or `var`, or modifiers alone (`static final def (a, b) = …`, `private var (a, b) = …`, `private (int a, b) = …`). Groovy parses the member and then drops it: it declares no field (Groovy 3 to 6). Not accepted, each an `ERROR`: annotations alone (`@A (a, b) = …`), where the `(` would open the annotation's arguments or the names, and modifiers other than `final` without `def` or `var` where a statement starts (`static (a, b) = …`), where `synchronized (lock) { … }` opens with a plain `(`. In a type body `var x = 1` is a field with `var` a modifier, as in Groovy (§6.16). Wider than Groovy: `def (a = 1, b) = …` parses. A keyword or `val` before a name is its type: `def (def a, b)` has the type `def`, and so do `var`, `val`, `final` and `default` in that place, where Groovy 6 reads `def`, `var` and `val` as no type and Groovy rejects `final` and `default`. A reserved word is a key (`def (class: v) = m`, `def (if: v) = m`; `new` and `case` are not, §5.2), as it is a name in `def (a, if) = l`: a keyword with no action lexes as an identifier. More than one rest binding parses (`def (*a, *b) = …`), which Groovy rejects after parsing. As a line break is whitespace, `foo final (a, b) = c` and `foo def (a, b) = c` are a statement `foo` followed by a declaration, where Groovy rejects them. A line that ends in a parenthesized name, dotted name or primitive type (`def y = (x)`, `x = (b)`, `return (x)`, `(Foo.Bar)`, `(int)`) followed by a multi-assignment declaration on a later line is two statements, as in Groovy, when the declaration starts with `final` or with `var` alone, has a rest binding or keyed pairs, or is a member of a type body. Before those forms were accepted the second line was read with no `ERROR` as the operand of a cast, a call of a method named by its first word: `(x) def(h, *t) = l` (`docs/divergences-from-spec.md` §15). After a parenthesized generic type the cast reading remains: `def y = (List<String>)` then `def (a, *b) = l`, or `def (a, b) = l`, is still `(List<String>) def(a, *b) = l`, where Groovy reads two statements. |
+| Multi-assignment | **new** | `def (a, b) = expr` is a `multi_assignment_declaration` (murtaza64 #22). `(a, b) = expr` is a `multi_assignment_expression` (#94), after Apache `#multipleAssignmentExprAlt`: two or more plain names, then `=` and no other operator, with line breaks allowed around the `=`. It is an expression, so it nests: `x = (a, b) = list`, `foo((a, b) = list)`, a `for` init, after `return`. Its names are `identifier`s rather than `variable_declarator`s, as nothing is declared. With one name, `(a) = x` is an `assignment_expression` of a parenthesized expression, as in Apache. A `(` that opens a line after an expression opens the next statement, as in Groovy (§6.18), so two multi-assignments on consecutive lines, `(a, b) = [1, 2]` then `(c, d) = [3, 4]`, are two statements, and so are the swap `def b = 2` then `(a, b) = [b, a]`. One line can be read as two statements: `def f(a, b) = [1, 2]`, which Groovy rejects, is a declaration of `f` followed by a multi-assignment. That reading of a method's head ends at its first `,` where the parentheses go on as a method's parameters, which the scanner reads there (§6.20), so `def f(a, b) { }` takes as many parse steps as before multi-assignments. The value of either form may be a parenthesis-free call, as Apache's `statementExpression` and `variableInitializer` allow: `(a, b) = f 3` and `def (a, b) = f 3` (§5.5, #95). The declaration form follows Apache's `variableDeclaration` with `typeNamePairs`: annotations, then `def`, `var` alone, `final` alone or with annotations (`final (a, b) = …`, `final @A (a, b) = …`, `@Field def (a, b) = …`, `var (a, b) = …`), or modifiers before `def` or `var` (`final def`, `final var`, `static def (a, b) = …`, `@Field static final def (int a, String b) = …`, `static final var (a, b) = …`, #130), with modifiers and annotations in any order after `def` or `var` (`def @A (a, b) = …`, `static def @A (a, b) = …`). `var(a, b)` and `var (a, b).foo()` call a method named `var`, as in Groovy (observed with Groovy 3): the scanner takes `var` alone as the keyword only when names, `)` and `=` follow (§6.16). A name may have a type (`typeNamePair`): `def (int a, String b) = …`, `final (List<String> xs, b) = …`. A typed name is a `variable_declarator` with a `type` field before its `name`; an untyped name keeps the `variable_declarator` with a `name` alone. Two Groovy 6 forms are accepted, after Groovy 6's `GroovyParser.g4` and `AstBuilder`; the Groovy 3 this grammar is checked against rejects both. A rest binding, `def (a, *b) = list` or `def (h, List<Integer> *t) = list`, is a node of its own, a `rest_declarator` with the optional `type` and the `name` of a typed name around its anonymous `*`, in any place of the list (`def (*init, last) = list`, `def (a, *b, c) = list`); the other names stay `variable_declarator`s. A keyed pair, `def (name: n, age: int a) = map`, is a `variable_declarator` with a `key` field before the optional `type` and the `name`. Groovy's list holds names or keyed pairs, not both; here one list takes both, so `def (name: n, b) = m` parses, which Groovy rejects (with a list of pairs alone, recovery from an error after the `=` could not go back into the list at a plain name, and a run of such errors took time quadratic in its length, `docs/divergences-from-spec.md` §29). A declaration whose `=` does not come, as while it is typed (`def (a, b)` before the next statement), is an error production: its `value` is a missing `identifier`, and the statements after it stay statements. Where a token that starts no statement stands in place of the `=` (`def (a, b) : l`), recovery wraps the names in an `ERROR` and reads on after `def`, and the statements after that line stay statements too. A `,` may follow a declaration without a value, with its `=` or without (`def (a, b) =,` or `def (a, b),` before `def c = 1`), so that the next line stays a statement; on one line, before a name and a `)`, the list goes on (`def (a, b) =, c) = 1` declares three names with an `ERROR`). A `,` after a value is an `ERROR`. The declaration is also a `for` init (`for (def (i, n) = [0, 5]; i < n; i++)`) and a member of a type body, Apache's `fieldDeclaration`, with the annotations and modifiers of a field and `def` or `var`, or modifiers alone (`static final def (a, b) = …`, `private var (a, b) = …`, `private (int a, b) = …`). Groovy parses the member and then drops it: it declares no field (Groovy 3 to 6). Not accepted, each an `ERROR`: annotations alone (`@A (a, b) = …`), where the `(` would open the annotation's arguments or the names, and modifiers other than `final` without `def` or `var` where a statement starts (`static (a, b) = …`), where `synchronized (lock) { … }` opens with a plain `(`. In a type body `var x = 1` is a field with `var` a modifier, as in Groovy (§6.16). Wider than Groovy: `def (a = 1, b) = …` parses. `def`, `var` or `val` before a name is a keyword and no type, as in Groovy 6 (`def (val a, var *b) = l`, `def (k: val a) = m`). `final` or `default` in that place is read as its type, where Groovy rejects both. A reserved word is a key (`def (class: v) = m`, `def (if: v) = m`; `new` and `case` are not, §5.2), as it is a name in `def (a, if) = l`: a keyword with no action lexes as an identifier. More than one rest binding parses (`def (*a, *b) = …`), which Groovy rejects after parsing. As a line break is whitespace, `foo final (a, b) = c` and `foo def (a, b) = c` are a statement `foo` followed by a declaration, where Groovy rejects them. A line that ends in a parenthesized name, dotted name or primitive type (`def y = (x)`, `x = (b)`, `return (x)`, `(Foo.Bar)`, `(int)`) followed by a multi-assignment declaration on a later line is two statements, as in Groovy, when the declaration starts with `final` or with `var` alone, has a rest binding or keyed pairs, or is a member of a type body. Before those forms were accepted the second line was read with no `ERROR` as the operand of a cast, a call of a method named by its first word: `(x) def(h, *t) = l` (`docs/divergences-from-spec.md` §15). After a parenthesized generic type the cast reading remains: `def y = (List<String>)` then `def (a, *b) = l`, or `def (a, b) = l`, is still `(List<String>) def(a, *b) = l`, where Groovy reads two statements. |
 | Local variable declaration | port from both | including `def` and explicit types; annotations and any modifiers may come first (`@Field def x = 1`, `@Field static final String FOO = 'x'`, `@Field static FOO = 'x'`, `void m() { @Field static int x = 1 }`, `{ @Field public List awe = [1, 2, 3] }`, #130), as Apache's `localVariableDeclaration` (`variableDeclaration[0]`) starts with `modifiers` (`FieldASTTransformation` promotes `@Field` locals to fields in `SEMANTIC_ANALYSIS`, and `ClassCompletionVerifier` rejects invalid modifiers on plain locals at class generation), and `@Library('shared') _`, an annotation on the placeholder name `_`, is a declaration of `_`. Apache takes any name after annotations or modifiers alone; here a name other than `_` after annotations alone or after modifiers other than `final` with no type, `def` or `var` needs a value (`@Field FOO = [a: 1]`, `@Lazy x = 1, y`, `static c = 1, d`), because a newline is whitespace (`@A x` followed by `y = 1` would also be the typed local `x y = 1`) and `static f(x) { }` stays a method without a fork at the name. `_` takes a value too (`@A _ = 1`). A type body takes the same form as a field (Spock's `@Subject svc = new Svc()`), Apache's `modifiers` taking an annotation as a modifier; there `_` is a name like any other, and with no value it is the type of a field whose name is missing (`class C { @A _ }`). The name is no keyword but the contextual ones (`@A true = 1` and `class C { @A null = 1 }` are `ERROR`s, `@A var = 1` a declaration), as the state after the annotations also takes the name of a method with no return type, whose keywords are reserved (§5.2), and as in Groovy, where the name is an `identifier`. A typed declaration needs no initializer where a statement starts, after annotations or modifiers and as a `for` init (`String s`, `int i;`, `List<String> xs`, `foo.Bar q`, `@Field int a, b`, `static String s`, `for (int i; i < n; i++)`), and after the first declarator any declarator may go without one (`String a, b = 1`, `String a = 1, b`, `final String a, b`); which statements without modifiers or after `final` or `def`/`var` are such declarations the scanner decides by Apache's rule (§6.21). The node is `local_variable_declaration` with one `type` field, a `name` field per declared name and a `value` field after the name it belongs to, as for a typed declaration with initializers. |
 | Closure expression | port from murtaza64 | `{ a, b -> … }` and `{ … }`; parameters take annotations, `final`, `def` or a type, varargs and a default (§5.8). |
 | `if` / `else` | port | |
@@ -639,7 +639,7 @@ enabled). Each appears in only one position-specific rule:
 
 - `as` — RHS operator of `cast_expression`; also `import X as Y`.
 - `in` — RHS operator of `membership_expression`; also `for (x in xs)`.
-- `var` — replaces `def` as a declaration type token.
+- `var`, `val` — replace `def` as a declaration type token.
 - `record`, `trait`, `sealed`, `non-sealed`, `permits` —
   class-declaration keywords, prefixes and clauses.
 - `yield` — switch-expression branch, and `yield return` in an async
@@ -666,15 +666,15 @@ The implementation takes a different route for `record`, `trait` and
 `sealed`: each keyword is an external-scanner token emitted only
 before the declaration it opens (§6.7, §6.13), so the word lexes as a
 plain `identifier` in every other position and no fallback choice is
-needed. `var`, `yield`, `in` and `as` take the same route (§6.16):
-`var` is a keyword only before a declared name, a modifier, `def` or an
+needed. `var`, `val`, `yield`, `in` and `as` take the same route (§6.16):
+`var` or `val` is a keyword only before a declared name, a modifier, `def` or an
 annotation, or a multi-assignment's names, `yield` and `in` only before an
 expression, and `as` only before
 a type. `permits` stays a grammar literal: it has an action only after
 a type header, where no name can stand. `non-sealed` is not a name in
 Apache's grammar. Groovy 6 adds `async`, `await`, `defer`, `module` and
 `val` to Apache's `identifier` rule; this grammar has no construct for
-them, so they are identifiers everywhere already.
+the first four, so they are identifiers everywhere already.
 
 Quoted identifiers (`map."key with spaces"`, `def "test name"() { … }`)
 are supported by allowing a string-literal in identifier position
@@ -3717,7 +3717,17 @@ spaces, tabs, line escapes, line breaks, block and line comments:
                      or `(` follows
                      where VAR_NAMES_KEYWORD is
                      not valid and no expression may start (after
-                     `final`, in a parameter). Never
+                     `final`), with the names, `)` and `=` of
+                     VAR_NAMES_KEYWORD; or `*` among the names of a
+                     multi-assignment. Not, in a `for` header or after
+                     `final`, before `in` and a loop's value: what
+                     IN_KEYWORD needs after it, except a second `in`
+                     with a value of its own (`for (var in xs)`,
+                     `for (var in[1])` and `for (var in -xs)` loop with
+                     `var`, `for (var in in xs)` and
+                     `for (var in : xs)` with `in`). After `final` the
+                     value starts on the line of `in`, as a line break
+                     ends the declaration `final var in`. Never
                      where JUMP_STATEMENT_END is valid, right after
                      `return`, `break` or `continue` on their line
                      (§6.23).
@@ -3762,10 +3772,17 @@ arguments, which are also a constructor's parameters (`A(var x) { }`),
 and the parentheses after LAMBDA_START: `enum E { A(v -> v) }` and
 `A(value -> value)` are lambdas, where a name that started like `var`
 was turned down at its first letters and stayed a name, an `ERROR`
-before `->`. `enum E { A(var -> var) }` is still one: the keyword's
-token ends at the word, which the scanner marks before it reads on to
-what follows, and the lambda's token is empty before the word, so one
-scan cannot offer both; `var` is decided as the keyword there.
+before `->`. In `enum E { A(var -> var) }` the word is read before the
+arrow is seen, and the lambda's token, empty before the word, can no
+longer be offered. The scanner emits CONTEXTUAL_KEY there, which spans
+the word, and the grammar aliases it to the `identifier` that is the
+lambda's parameter.
+
+Groovy 6's `val` goes wherever `var` does in Apache's grammar, so every
+rule takes either, both are valid at the same places, and one look-ahead
+decides both; what this section says of `var` holds for `val`. Its tokens
+are VAL_KEYWORD and VAL_NAMES_KEYWORD, which give the anonymous node
+`val`.
 
 Apache's `yieldStatement` is `YIELD expression` with no `nls` (4.0.x,
 5.0.x and master), and Groovy's lexer emits `NL` at a line break there,
@@ -3793,9 +3810,9 @@ multi-assignment can `var (` also be a call: `var(a, b)` and
 `var (a, b).foo()` call a method named `var`, and `var (a, b) = l`
 declares, in Groovy (observed with Groovy 3) and here. The look-ahead
 reads only what a list of names and types holds, so it reads no `(`
-and never the same text twice. After `final` the `var` before `(` is
-always the keyword, as it was before `var` could be a name; that keeps
-`final var (a = 1, b) = l`, wider than Groovy, a declaration. Where a
+and never the same text twice. After `final`, `def` or a modifier the same
+look-ahead tells the keyword from a method named `var`
+(`final var (a, b) = l`, `final var(x) { }`, `def var() { }`). Where a
 parameter and an expression may both start, as in the arguments of an
 enum's first constant, `var` before `(` is a name that is called
 (`enum E { A(var(1)) }`); it was the keyword there, and an `ERROR`.
@@ -3898,20 +3915,22 @@ word, and the look-ahead decides as it does on valid input.
 
 Known residuals, each an `ERROR` as before:
 
-- `for (var in xs)`, a loop variable named `var`: the keyword takes
-  `var` because a name follows. So does `for (final @A var in xs)`.
+- A type named `in` or `as` after `var`, `val` or `def` where a statement
+  starts: `var in xs` and `def as T`, which Groovy reads as declarations
+  of `xs` and `T`, are `var in` and the statement `xs`, with no `ERROR`.
 - A method named `in` with a return type where a statement starts,
   `int in(int x) { x }`: before `(` the word is the operator, as in
   `a in (b)`. Groovy declares the method (observed). In a type body
   the method parses. `as` has no such case: `int as(int x) { x }`
   parses, as `as` before `(` is a name.
-- `final var(x) { }`, a script method named `var` with the modifier
-  `final` alone, which Groovy declares (observed).
 - A typed loop variable named `in` or `as` with the `in` form,
   `for (String in in xs)` and `for (int as in xs)`, which Groovy takes
   (observed). After `String`, which a classic `for` may also read as
   an expression, the first `in` is the operator because a name follows
   it. The `:` form parses.
+- `for (final var in` with the loop's value on a later line, which Groovy
+  takes (observed): after `final` the scanner can't tell a `for` header
+  from the statement `final var in`, which a line break ends.
 - `yield(1, 2)`, which Groovy calls (observed): before `(` the word is
   the keyword unless `)` follows, so it is a `yield_statement` with an
   `ERROR` in its parentheses.

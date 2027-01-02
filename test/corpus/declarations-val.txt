@@ -1,0 +1,811 @@
+==================================================
+val: local with a value
+==================================================
+
+val x = 1
+val name = 'Groovy', n = 2
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (string_literal))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))))
+
+==================================================
+val: local without a value
+==================================================
+
+val x
+def after = 1
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))))
+
+==================================================
+val: local after final, a modifier or an annotation
+==================================================
+
+final val x = 1
+@A val y = 2
+@Field static val z = 3
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))))
+
+==================================================
+val: modifiers and annotations after it
+==================================================
+
+val final x = 1
+val @A y = 2
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (local_variable_declaration
+    (annotation
+      name: (qualified_name
+        (identifier)))
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))))
+
+==================================================
+val: a typed local
+==================================================
+
+val String s = 'a'
+
+---
+
+(source_file
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (string_literal)))
+
+==================================================
+val: line break or comment before the name
+==================================================
+
+val
+x = 1
+val /* c */ y = 2
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (local_variable_declaration
+    (block_comment)
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal))))
+
+==================================================
+val: fields
+==================================================
+
+class C {
+  val x = 1
+  private val y = 2
+  static final val z = 3
+  @A val w
+}
+
+---
+
+(source_file
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (field_declaration
+        (variable_declarator
+          name: (identifier)
+          value: (number_literal)))
+      (field_declaration
+        (variable_declarator
+          name: (identifier)
+          value: (number_literal)))
+      (field_declaration
+        (variable_declarator
+          name: (identifier)
+          value: (number_literal)))
+      (field_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        (variable_declarator
+          name: (identifier))))))
+
+==================================================
+val: multi-assignment
+==================================================
+
+val (a, b) = [1, 2]
+final val (c, d) = l
+static val (e, f) = l
+
+---
+
+(source_file
+  (multi_assignment_declaration
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (list_literal
+      (number_literal)
+      (number_literal)))
+  (multi_assignment_declaration
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (identifier))
+  (multi_assignment_declaration
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (identifier)))
+
+==================================================
+val: multi-assignment in a type body
+==================================================
+
+class C {
+  private val (a, b) = [1, 2]
+}
+
+---
+
+(source_file
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (multi_assignment_declaration
+        (variable_declarator
+          name: (identifier))
+        (variable_declarator
+          name: (identifier))
+        value: (list_literal
+          (number_literal)
+          (number_literal))))))
+
+==================================================
+val: method, closure and lambda parameters
+==================================================
+
+def m(val a, val b = 1) { }
+foo { val x -> x }
+def f = (val x) -> x
+
+---
+
+(source_file
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (formal_parameter
+        name: (identifier))
+      (formal_parameter
+        name: (identifier)
+        default: (number_literal)))
+    body: (block))
+  (command_chain
+    receiver: (identifier)
+    argument: (closure
+      (closure_parameters
+        (closure_parameter
+          name: (identifier)))
+      (expression_statement
+        (identifier))))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (lambda_expression
+        parameters: (formal_parameters
+          (formal_parameter
+            name: (identifier)))
+        body: (identifier)))))
+
+==================================================
+val: for-in and classic for
+==================================================
+
+for (val x in xs) { }
+for (val x : xs) { }
+for (val i = 0; i < 3; i++) { }
+
+---
+
+(source_file
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_statement
+    init: (local_variable_declaration
+      (variable_declarator
+        name: (identifier)
+        value: (number_literal)))
+    condition: (binary_expression
+      left: (identifier)
+      right: (number_literal))
+    update: (update_expression
+      operand: (identifier))
+    body: (block)))
+
+==================================================
+val: resource and catch parameter
+==================================================
+
+try (val r = open()) { } catch (val e) { }
+
+---
+
+(source_file
+  (try_statement
+    resources: (resource_specification
+      (resource
+        name: (identifier)
+        value: (method_invocation
+          function: (identifier)
+          arguments: (argument_list))))
+    body: (block)
+    (catch_clause
+      parameter: (catch_formal_parameter
+        name: (identifier))
+      body: (block))))
+
+==================================================
+val: a name that is declared
+==================================================
+
+def val = 1
+int val = 2
+def m(val) { val }
+def n(int val) { }
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (number_literal)))
+  (local_variable_declaration
+    type: (type_identifier)
+    name: (identifier)
+    value: (number_literal))
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (formal_parameter
+        name: (identifier)))
+    body: (block
+      (expression_statement
+        (identifier))))
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (formal_parameter
+        type: (type_identifier)
+        name: (identifier)))
+    body: (block)))
+
+==================================================
+val: a name that is used
+==================================================
+
+val = 2
+val.x()
+val + 1
+val == 5
+val[0]
+val++
+
+---
+
+(source_file
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (number_literal)))
+  (expression_statement
+    (method_invocation
+      function: (field_access
+        object: (identifier)
+        field: (identifier))
+      arguments: (argument_list)))
+  (expression_statement
+    (binary_expression
+      left: (identifier)
+      right: (number_literal)))
+  (expression_statement
+    (binary_expression
+      left: (identifier)
+      right: (number_literal)))
+  (expression_statement
+    (subscript_expression
+      object: (identifier)
+      index: (number_literal)))
+  (expression_statement
+    (update_expression
+      operand: (identifier))))
+
+==================================================
+val: a member, a key and a named argument
+==================================================
+
+obj.val
+obj.val = 1
+[val: 42]
+foo(val: 1)
+foo val: 1
+
+---
+
+(source_file
+  (expression_statement
+    (field_access
+      object: (identifier)
+      field: (identifier)))
+  (expression_statement
+    (assignment_expression
+      left: (field_access
+        object: (identifier)
+        field: (identifier))
+      right: (number_literal)))
+  (expression_statement
+    (map_literal
+      (map_entry
+        key: (identifier)
+        value: (number_literal))))
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list
+        (named_argument
+          key: (identifier)
+          value: (number_literal)))))
+  (command_chain
+    receiver: (identifier)
+    argument: (named_argument
+      key: (identifier)
+      value: (number_literal))))
+
+==================================================
+val: a method
+==================================================
+
+val(1)
+x = val()
+this.val(2)
+val(a, b)
+val { it }
+
+---
+
+(source_file
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list
+        (number_literal))))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (method_invocation
+        function: (identifier)
+        arguments: (argument_list))))
+  (expression_statement
+    (method_invocation
+      function: (field_access
+        object: (identifier)
+        field: (identifier))
+      arguments: (argument_list
+        (number_literal))))
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list
+        (identifier)
+        (identifier))))
+  (command_chain
+    receiver: (identifier)
+    argument: (closure
+      (expression_statement
+        (identifier)))))
+
+==================================================
+val: before instanceof and an operator
+==================================================
+
+val instanceof String
+x = val as String
+x = val in xs
+
+---
+
+(source_file
+  (expression_statement
+    (instanceof_expression
+      value: (identifier)
+      type: (type_identifier)))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (cast_expression
+        value: (identifier)
+        type: (type_identifier))))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (membership_expression
+        element: (identifier)
+        collection: (identifier)))))
+
+==================================================
+val: an argument and a value
+==================================================
+
+foo(val)
+foo val
+x = val
+return val
+
+---
+
+(source_file
+  (expression_statement
+    (method_invocation
+      function: (identifier)
+      arguments: (argument_list
+        (identifier))))
+  (command_chain
+    receiver: (identifier)
+    argument: (identifier))
+  (expression_statement
+    (assignment_expression
+      left: (identifier)
+      right: (identifier)))
+  (return_statement
+    (identifier)))
+
+==================================================
+val: a loop variable
+==================================================
+
+for (val : xs) { }
+for (int val in xs) { }
+
+---
+
+(source_file
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    type: (type_identifier)
+    variable: (identifier)
+    value: (identifier)
+    body: (block)))
+
+==================================================
+val: a field read as a name
+==================================================
+
+class C {
+  int val = 1
+  def get() { val }
+}
+
+---
+
+(source_file
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (field_declaration
+        type: (type_identifier)
+        (variable_declarator
+          name: (identifier)
+          value: (number_literal)))
+      (method_declaration
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block
+          (expression_statement
+            (identifier)))))))
+
+==================================================
+val and var: a loop variable before in
+==================================================
+
+for (val in xs) { }
+for (var in [1]) { }
+for (final val in this.xs) { }
+for (def var in xs) { }
+for (val in in xs) { }
+
+---
+
+(source_file
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (list_literal
+      (number_literal))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (field_access
+      object: (identifier)
+      field: (identifier))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block)))
+
+==================================================
+val and var: a loop variable before in and any value
+==================================================
+
+for (val in[1]) { }
+for (var in/*c*/xs) { }
+for (val in(xs)) { }
+for (val in\
+  xs) { }
+for (val in
+  xs) { }
+for (val in -xs) { }
+for (var in ~xs) { }
+for (val in !xs) { }
+for (val in { 1 }) { }
+for (val in /a/) { }
+for (final val in-xs) { }
+for (val in in) { }
+for (val in in -xs) { }
+
+---
+
+(source_file
+  (for_in_statement
+    variable: (identifier)
+    value: (list_literal
+      (number_literal))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    (block_comment)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (parenthesized_expression
+      (identifier))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (unary_expression
+      operand: (identifier))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (unary_expression
+      operand: (identifier))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (unary_expression
+      operand: (identifier))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (closure
+      (expression_statement
+        (number_literal)))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (string_literal
+      (string_fragment))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (unary_expression
+      operand: (identifier))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (unary_expression
+      operand: (identifier))
+    body: (block)))
+
+==================================================
+final val in: a line break ends the declaration
+==================================================
+
+final val in
+xs
+final var in
+-1
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)))
+  (expression_statement
+    (identifier))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)))
+  (expression_statement
+    (unary_expression
+      operand: (number_literal))))
+
+==================================================
+val and var: a method's name
+==================================================
+
+def val() { 1 }
+final var(x) { }
+static val() { }
+class C {
+  @A def val(a, b) { }
+  def var() { }
+}
+
+---
+
+(source_file
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block
+      (expression_statement
+        (number_literal))))
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters
+      (formal_parameter
+        name: (identifier)))
+    body: (block))
+  (method_declaration
+    name: (identifier)
+    parameters: (formal_parameters)
+    body: (block))
+  (class_declaration
+    name: (identifier)
+    body: (class_body
+      (method_declaration
+        (annotation
+          name: (qualified_name
+            (identifier)))
+        name: (identifier)
+        parameters: (formal_parameters
+          (formal_parameter
+            name: (identifier))
+          (formal_parameter
+            name: (identifier)))
+        body: (block))
+      (method_declaration
+        name: (identifier)
+        parameters: (formal_parameters)
+        body: (block)))))
+
+==================================================
+def, val and var mark a name of a multi-assignment
+==================================================
+
+def (val a, var b, def c, int d) = l
+def (k: val a, j: var b) = l
+def (a, val *b) = l
+def (val, var) = l
+
+---
+
+(source_file
+  (multi_assignment_declaration
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      type: (type_identifier)
+      name: (identifier))
+    value: (identifier))
+  (multi_assignment_declaration
+    (variable_declarator
+      key: (identifier)
+      name: (identifier))
+    (variable_declarator
+      key: (identifier)
+      name: (identifier))
+    value: (identifier))
+  (multi_assignment_declaration
+    (variable_declarator
+      name: (identifier))
+    (rest_declarator
+      name: (identifier))
+    value: (identifier))
+  (multi_assignment_declaration
+    (variable_declarator
+      name: (identifier))
+    (variable_declarator
+      name: (identifier))
+    value: (identifier)))

@@ -762,13 +762,23 @@ enum E { X(yield -> yield), Y(yield) }
           (identifier))))))
 
 ==================
-Enum first constant with a lambda whose parameter is named var is not accepted (divergence 22)
-:error
+Enum first constant with a lambda whose parameter is named var
 ==================
 
 enum E { A(var -> var) }
 
 ---
+
+(source_file
+  (enum_declaration
+    name: (identifier)
+    body: (enum_body
+      (enum_constant
+        name: (identifier)
+        arguments: (argument_list
+          (lambda_expression
+            parameters: (identifier)
+            body: (identifier)))))))
 
 ==================
 Enum field and constructor after a blank line

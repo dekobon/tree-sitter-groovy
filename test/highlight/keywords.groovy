@@ -311,3 +311,17 @@ foo()
 //     ^ keyword.modifier
 //            ^ keyword
 //                ^ variable
+
+// Groovy 6's `val` is a keyword before what it declares and a name elsewhere.
+val v = 6
+// <- keyword
+//  ^ variable
+def (val p, var q) = l
+//   ^ keyword
+//          ^ keyword
+val.foo()
+// <- variable
+def val() { }
+//  ^ function
+for (val in xs) { }
+//   ^ !keyword
