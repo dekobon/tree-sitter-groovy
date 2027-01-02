@@ -6,10 +6,9 @@
 ;   @name               — the identifier inside the tag, used to
 ;                         resolve the symbol name when emitting tags
 ;
-; Captures are kept conservative: only declarations whose name is a
-; bare `identifier` are tagged. Quoted-identifier method names
-; (`def "abstract"() { … }`) are skipped — `ctags` consumers expect
-; plain symbol names.
+; A method with a quoted name (`def "should fail"() { … }`), which is how
+; Spock names its tests, is tagged with the name as written, quotes
+; included.
 
 ; --- Definitions ----------------------------------------------------
 
@@ -33,6 +32,9 @@
 
 (method_declaration
   name: (identifier) @name) @definition.method
+
+(method_declaration
+  name: (quoted_identifier) @name) @definition.method
 
 (constructor_declaration
   name: (identifier) @name) @definition.constructor
