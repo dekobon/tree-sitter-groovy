@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Fixed
+
+- `Package.swift` asks for SwiftTreeSitter 0.10.0 or later, the first
+  release whose tree-sitter loads this parser (ABI 15). It asked for
+  0.25.0, which does not exist, so the package did not resolve. (#160)
+
 ## [0.9.0] - 2026-12-16
 
 ### Added
