@@ -18,7 +18,7 @@ reasoning here.
 | §3 Operators (matrix) | **Done** | Every operator in §3.2 has its named node kind. The type after `as`, `instanceof` and `!instanceof` takes a whole dotted name with array dimensions and type arguments (`x as java.util.List<String>`); its `<` opens type arguments only where they close (CAST_TYPE_ARGUMENTS_OPEN, spec §3.2.2), and a quoted name or `new` after one of its dots is an `ERROR` (see #5 below). A member access after `.`, `?.`, `??.` or `*.` takes explicit type arguments before its name (`Collections.<String>emptyList()`, `x?.<T>m(1)`), a `type_arguments` field with no wildcard of its own (`x.<?>m()` is an `ERROR`, as Apache's `nonWildcardTypeArguments` has it), also in a parenthesis-free call's receiver (`Foo.<String>bar 'a'`, spec §6.14). |
 | §4 Statements / decls | **Mostly done** | class / trait / interface / enum / record / sealed / @interface / method / the `default` modifier on methods and type declarations (see #20 below) / constructor / a record's compact constructor (see #17 below) / field / static_initializer / instance initializer / nested class, interface, trait, enum, record and @interface / multi-assignment with and without `def` / pipeline / try-with-resources / multi-catch / arrow switch, also with several values in a case (`case 1, 2 ->`) / yield / `yield return` (`yield_return_statement`, Groovy 6 `#yieldReturnStmtAlt`) / labeled / `synchronized` statement. `def f(a, b) = …` is accepted (see #3 below). A multi-assignment declaration takes typed names, `final`, `final var` and `var` alone (`final (int a, b) = …`, `var (a, b) = …`), modifiers before `def` or `var` (`static def (a, b) = …`, `@Field static final def (a, b) = …`, `static final var (a, b) = …`, #130), and `def` or `var` with modifiers and annotations after it (`def static (a, b) = …`, `var @A (a, b) = …`, also in a type body), the Groovy 6 rest binding and keyed pairs (`def (a, *b) = …`, `def (name: n) = …`; one list takes names and pairs mixed, `def (name: n, b) = …`, which Groovy rejects, see #29 below), and is accepted as a `for` init and in a type body (`private var (a, b) = …` included). Not yet supported, each an `ERROR`: a multi-assignment declaration introduced by annotations alone (`@A (a, b) = …`) or by modifiers other than `final` without `def` or `var` where a statement starts (`static (a, b) = …`). Wider than Groovy: a keyword before a name is read as its type (`def (final a, b) = …`, `def (default a, b) = …`), a reserved word is a key (`def (class: v) = m`), more than one rest binding parses, and `foo final (a, b) = c`, like `foo def (a, b) = c`, is a statement and a declaration. A statement or `for` init with modifiers other than `final` before its type, `def` or `var`, or before a name with a value, is a `local_variable_declaration` (`@Field static Integer d = 333`, `@Field private static final int Z = 4`, `static x = 1`, `void m() { @Field static int x = 1 }`, `{ @Field public List awe = [1, 2, 3] }`, `static String s`, `@Field static def x = 1`, `@Field private def String s = 'a'`, #130), which Groovy compiles when `@Field` makes the local a field; without `@Field` its ClassCompletionVerifier rejects the modifier, which this grammar does not check. Wider than Groovy: a type straight after `_modifiers` and a name on the next line are one local (`@Field static Foo` then `bar = 1`), as in a type body, where Groovy ends the statement at the line break. In a class, interface, trait or record body, a method with annotations or modifiers and no return type may have no body (`protected abstract search()`, `@Option flag4()`), as Apache's `methodDeclaration` takes `methodBody?`; in an enum body, where a member may follow the constants without `;`, `@A f()` stays an `ERROR`. A supertype after `extends` or `implements` takes type annotations (`extends @Marked Object`). |
 | §5.1 Numeric literals | **Done** | bin / oct / hex / dec, underscores, all type suffixes. |
-| §5.2 Contextual keywords | **Mostly done** | `non-sealed` and `permits` are grammar literals, each with an action only where no name can stand. `record`, `trait` and `sealed` are scanner tokens emitted only before the declaration each opens (§6.7, §6.13), and `var`, `yield`, `in` and `as` scanner tokens emitted only before what each opens or takes (§6.16), so each is an identifier everywhere else (see #12 and #22 below). The Groovy 6 keywords `async`, `await`, `defer` and `val` have no construct and parse as names; grammar literals for them were attempted and reverted. See divergence #10. |
+| §5.2 Contextual keywords | **Mostly done** | `non-sealed` and `permits` are grammar literals, each with an action only where no name can stand. `record`, `trait` and `sealed` are scanner tokens emitted only before the declaration each opens (§6.7, §6.13), and `var`, `val`, `yield`, `in` and `as` scanner tokens emitted only before what each opens or takes (§6.16), so each is an identifier everywhere else (see #12 and #22 below). The Groovy 6 keywords `async`, `await` and `defer` have no construct and parse as names; grammar literals for them were attempted and reverted. See divergence #10. |
 | §5.3 Label vs map vs ternary | **Done** | grammar-precedence resolution; pinned in `expressions-quoted-identifier.txt`. |
 | §5.4 Slashy vs division | **Done** | scanner context guards + look-ahead to the closing `/`, on the same line where a division may follow. |
 | §5.5 Command chains | **Mostly done** | multi-arg and named-argument forms supported, as a statement, as the value of a declaration or an assignment (#95), in parentheses, also those of a condition, in an interpolation, and in parentheses as the first argument of another (`println(foo 1)`; see #24 below). A key may be a string (`foo 'a': 1`, `def m = foo 'a': 1`; where a `:` may also follow a call that is a value, as in a ternary's consequence, the string stays an argument, see spec §6.8, but in a list element or a call's argument the call takes the key, `[x = foo 'a': 1]`, see spec §6.27), or a number, which takes the string key's rule (`foo 1: 'a'`, `foo a: 1, 2: 'b'`), but not, after a comma, an expression in parentheses, a list or a map (`foo x: 1, (k): 2`, `foo x: 1, [1]: 2`); `default` is not accepted as a key as the first argument, a deliberate divergence from Apache; a spread argument or a spread map is accepted after a comma (`foo 'a', *args`, `foo a: 1, *:m`), not first (`foo *a, 1`, `foo *:m`); an argument after a comma continues onto a following line that can continue an expression, a spread too (`foo 1, *a` then `+ 1` is `*(a + 1)`, where Groovy reads `foo(1, *a)` and the statement `+1`), and a `*` that ends a line or a `,` that opens the next one go on with the call without an `ERROR` (`foo 1, *` then `a`; `foo 1, *a` or `foo 1, a` then `, 2`), where Groovy rejects both (see spec §6.8). An object or array creation (`println new Date()`) or an array type value (`foo String[].class`) is a first argument on the receiver's line, in every form; see #23 below. A name, `!` or `~` is a first argument too (`println x`, `obj.m arg`, `def r = foo bar`), told from a declaration (`String s`) by Apache's rule; see #25 below. Not accepted where Groovy takes one: as the argument of such an argument (`println(bar(foo 1))`), a name after a receiver that may name a type in a value (`def x = Foo bar`), the chain continuations (`foo a bar`), with a receiver that is not a name or names joined by member accesses written without spaces (`foo().bar 1`, `obj . m 1`); see #18, #19, #23 and #25 below. A receiver may start with a call of a name with a closure that closes on its line (`foo { }.bar 1`, see #30 below). |
@@ -720,7 +720,7 @@ slashy-string body that spans into the assertion comment.
 
 ---
 
-## 10. Groovy 6 contextual keywords (`val` / `async` / `await` / `defer`)
+## 10. Groovy 6 contextual keywords (`async` / `await` / `defer`)
 
 **Spec §5.2** lists `val`, `async`, `await`, and `defer` as
 contextual keywords — keywords in specific syntactic positions,
@@ -730,7 +730,9 @@ Groovy via `'val' {isValEnabled()}?`). They are Groovy 6 syntax: the
 `val` declarations, and the 5.0.x grammar none of them. Groovy 6.x is
 the grammar this one targets (spec §1.2 item 5).
 
-**Current implementation**: not exposed as keyword tokens. An
+**Current implementation**: `val` is a scanner token, emitted where `var`
+would be (route 3 below, spec §6.16). The other three are not exposed as
+keyword tokens. An
 in-session attempt added `defer_statement`, `await_expression`,
 `async_closure`, and a `val` alternative to
 `local_variable_declaration`, but every contextual keyword form
@@ -764,15 +766,15 @@ the parser layer.
    shape follows (`async {`, `await <expr>`, `defer {`), so the word
    lexes as an identifier everywhere else. The scanner decides by
    look-ahead, which is exactly the fallback the lexer layer lacks.
-   `var`, `yield`, `in` and `as` take this route now (spec §6.16,
+   `var`, `val`, `yield`, `in` and `as` take this route now (spec §6.16,
    #22 below); `await <expr>` could reuse the look-ahead that `yield`
    and `in` use.
 
-Until then, code containing `val` / `async` / `await` / `defer`
+Until then, code containing `async` / `await` / `defer`
 parses with these tokens as plain identifiers, as Groovy 5 and earlier
 read them; Groovy 6 reads them as keywords where their constructs
-follow, so its `async { … }`, `await x`, `defer foo()` and
-`val x = 1` read as calls and a typed declaration here.
+follow, so its `async { … }`, `await x` and `defer foo()` read as calls
+here.
 
 ---
 
@@ -1647,7 +1649,7 @@ and later is read off `GroovyParser.g4`.
 | `foo()` then `in.read()` on the next line; `x = 1` then `in = 2` | two statements | `ERROR` | two statements |
 | `{ var -> var }`, `{ yield -> yield }`, `var: foo()`, `yield: foo()` | names, labels | `ERROR` | names, labels |
 | `enum E { A(v -> v) }`, `A(val -> val)`, `A(value -> value)` as an enum's first constant | lambdas | `ERROR` | lambdas |
-| `enum E { A(var -> var) }` | a lambda with the parameter `var` | `ERROR` | `ERROR`: the arguments are also a constructor's parameters (`A(var x) { }`), where `var` is decided as the keyword before the arrow is seen; the keyword ends at the word, the lambda's empty token before it, and the scanner cannot mark both once the spaces after the word are read |
+| `enum E { A(var -> var) }` | a lambda with the parameter `var` | `ERROR` | the lambda: once the word is read, a token that spans it names the parameter (spec §6.16) |
 | `enum E { A(var(1)) }` | a call of a method named `var` | `ERROR` | the call: where a parameter and an expression may both start, `var` before `(` is a name (spec §6.16) |
 | `void var() { }`, `int as(int x) { x }` where a statement starts | methods | `ERROR` | methods |
 | `for (String in : xs)` | a loop over `in` | `ERROR` | a loop over `in` |
@@ -1673,9 +1675,9 @@ and later is read off `GroovyParser.g4`.
 | `yield ++y` | `(yield++)` called with `y` | `yield_statement` | the same as before |
 | `for (String in in xs)`, `for (int as in xs)` | loops over `in`, `as` | `ERROR` | `ERROR`: the first `in` is the operator, as a name follows it |
 | `yield(1, 2)` | a call | `ERROR` | `ERROR`: before `(` the word is the keyword |
-| `for (var in xs)` | a loop over `var` | `ERROR` | `ERROR`: `var` before a name is the keyword |
+| `for (var in xs)` | a loop over `var` | `ERROR` | the loop |
 | `int in(int x) { x }` where a statement starts | a method | `ERROR` | `ERROR`: before `(` the word is the operator, as in `a in (b)` |
-| `final var(x) { }` in a script | a method `var` | `ERROR` | `ERROR`: after `final`, `var (` is the keyword |
+| `final var(x) { }` in a script | a method `var` | `ERROR` | the method |
 | `x = (b)` then `in` on the next line | two statements | a cast of `in` | two statements |
 | `def y = (x)` then `var (a, b) = l` on the next line | two statements | a cast of the call `var(a, b)`, assigned | two statements |
 
@@ -1686,11 +1688,10 @@ name gets; a multi-assignment opened by `var` alone reads as the one
 opened by `def`; and `instanceof` with a type, or a line break after
 `++` or `--`, makes the word the name it is in Groovy.
 
-**Action**: none planned. `for (var in xs)` and `for (String in in xs)`
-need the scanner to know it is in a `for` header, and taking `var` as
-a name before `in` and `as` everywhere would change the trees of
-`var in xs` and `var as T`, which parse without an `ERROR` and which
-Groovy declares too. A
+**Action**: none planned. In a `for` header and after `final`, `var`
+before `in` and a value is the loop's variable. Where a statement
+starts, `var in xs` and `var as T` are still `var in` and the statement
+`xs`, where Groovy declares `xs` with the type `in`. `for (String in in xs)` needs the same look-ahead for a type. A
 method named `in` with a return type would need the operator to look
 past the parentheses to a body, where `a in (b) { … }` is a membership
 test of a call with a closure in Groovy too.

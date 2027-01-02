@@ -41,8 +41,7 @@ Targets the Groovy 6.x grammar; code written for earlier versions
 parses where its syntax is a subset of it. Complete operator coverage,
 GString interpolation, generics, closures, lambdas, command chains,
 and six language bindings. The syntax Groovy 5 and 6 added is covered
-in part only: `async`, `await`, `defer` and `val`, for one, parse as
-names. See [Known limitations](#known-limitations) for deferred items.
+in part only: `async`, `await` and `defer`, for one, parse as names. See [Known limitations](#known-limitations) for deferred items.
 
 ## Operator coverage
 
@@ -158,7 +157,7 @@ let tree = parser.parse(source, None).unwrap();
 These are documented in detail in
 [`docs/divergences-from-spec.md`](docs/divergences-from-spec.md).
 
-- **Groovy 6 contextual keywords** (`val`, `async`, `await`, `defer`)
+- **Groovy 6 contextual keywords** (`async`, `await`, `defer`)
   are not yet exposed as keyword tokens. They parse as plain
   identifiers, matching Groovy 2.x--5.x compiler behavior.
 - **Typed local declarations without an initializer follow Groovy's

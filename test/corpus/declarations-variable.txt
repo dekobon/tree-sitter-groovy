@@ -610,7 +610,7 @@ class C {
         value: (identifier)))))
 
 ==================
-Multi-assignment reads a keyword before a name as its type
+Multi-assignment with def before a name, which is no type
 ==================
 
 def (def a, b) = l
@@ -620,7 +620,6 @@ def (def a, b) = l
 (source_file
   (multi_assignment_declaration
     (variable_declarator
-      type: (type_identifier)
       name: (identifier))
     (variable_declarator
       name: (identifier))

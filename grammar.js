@@ -13,7 +13,7 @@
  *   - Line / block / Groovydoc comment single-token emit
  *   - The contextual `record`, `trait` and `sealed` keywords, emitted
  *     only before a declaration so each word stays an identifier
- *     everywhere else, and `var`, `yield`, `in` and `as`, emitted only
+ *     everywhere else, and `var`, `val`, `yield`, `in` and `as`, emitted only
  *     before what each declares, opens or takes
  *   - Decisions that depend on what shares a line: the key of a named
  *     argument in a parenthesis-free call, the start of such a call
@@ -596,17 +596,33 @@ function sealedModifier($) {
 }
 
 /**
- * The `var` that stands where `def` or a type can, before a declared
- * name. The scanner emits it only when a name, an annotation, or the `(`
+ * The `var` or `val` that stands where `def` or a type can, before a
+ * declared name. The scanner emits it only when a name, an annotation, or the `(`
  * of a multi-assignment after `final`, follows (SPECIFICATION.md §6.16),
  * so `var` is a name everywhere else (`int var = 1`, `var.foo()`,
  * `def f(var)`).
+ * Groovy 6's `val` (`final def`) goes wherever `var` does.
  *
  * @param {GrammarSymbols<string>} $ Grammar reference symbols.
- * @returns {AliasRule} The keyword.
+ * @returns {ChoiceRule} The keyword.
  */
 function varKeyword($) {
-  return alias($._var_keyword, 'var');
+  return choice(alias($._var_keyword, 'var'), alias($._val_keyword, 'val'));
+}
+
+/**
+ * The `var` or `val` that alone opens a multi-assignment
+ * (`var (a, b) = l`), which the scanner emits only when the names, `)` and
+ * `=` follow (SPECIFICATION.md §6.16).
+ *
+ * @param {GrammarSymbols<string>} $ Grammar reference symbols.
+ * @returns {ChoiceRule} The keyword.
+ */
+function varNamesKeyword($) {
+  return choice(
+    alias($._var_names_keyword, 'var'),
+    alias($._val_names_keyword, 'val'),
+  );
 }
 
 /**
@@ -830,6 +846,17 @@ function caseValues($) {
     field('value', $._expression),
     repeat(seq(',', field('value', $._expression))),
   );
+}
+
+/**
+ * What may stand before one name of a multi-assignment declaration: `def`,
+ * `var`, `val` or a type.
+ *
+ * @param {GrammarSymbols<string>} $ Grammar reference symbols.
+ * @returns {ChoiceRule} The marker rule.
+ */
+function multiAssignmentMarker($) {
+  return choice('def', varKeyword($), field('type', $._type));
 }
 
 /**
@@ -1281,7 +1308,7 @@ module.exports = grammar({
     // `interface` or `trait`. Anywhere else each word is an identifier.
     $._trait_keyword,
     $._sealed_keyword,
-    // §6.16 — `var`, `yield`, `in` and `as`, each emitted only where its
+    // §6.16 — `var`, `val`, `yield`, `in` and `as`, each emitted only where its
     // construct follows: `var` before a declared name, `var` before the
     // `(…) =` of a multi-assignment, `yield` and `in` before an
     // expression, `as` before a type. Anywhere else each word is an
@@ -1296,7 +1323,7 @@ module.exports = grammar({
     // label (`result` then `where:`) is not swallowed, and so
     // `Type name =` stays a declaration.
     $._command_named_key,
-    // §6.16 — the key `var`, `yield`, `in` or `as` of such an argument,
+    // §6.16 — the key `var`, `val`, `yield`, `in` or `as` of such an argument,
     // the word itself.
     $._contextual_key,
     // §6.14 — empty token before the receiver of a parenthesis-free call
@@ -1479,6 +1506,9 @@ module.exports = grammar({
     // reads past the word to tell the two apart, and the keyword's token
     // ends after the word, so no empty token before it can be emitted then.
     $._contextual_type_name,
+    // §6.16 — Groovy 6's `val`, each where its `var` counterpart is.
+    $._val_keyword,
+    $._val_names_keyword,
     // Never referenced by a rule: valid only during error recovery, when
     // the scanner must not emit context-sensitive tokens.
     $._error_sentinel,
@@ -1850,7 +1880,7 @@ module.exports = grammar({
     // action after the empty token, so it lexes as an identifier, and
     // the empty `property` set does the same for the reserved `new`.
     //
-    // The key `var`, `yield`, `in` or `as` is a token of its own that
+    // The key `var`, `val`, `yield`, `in` or `as` is a token of its own that
     // spans the word, aliased to `identifier`. After `it`, the scanner
     // reads past the word to tell `it in: 1` from `it in xs`, and the
     // keyword it may emit instead must end at the word, where an empty
@@ -3285,7 +3315,7 @@ module.exports = grammar({
             seq(optional(finalModifier($)), 'def'),
             seq('final', optional(varKeyword($))),
             seq('final', repeat1($.annotation), varKeyword($)),
-            alias($._var_names_keyword, 'var'),
+            varNamesKeyword($),
           ),
           $._multi_assignment_tail,
         ),
@@ -3323,7 +3353,7 @@ module.exports = grammar({
       choice(
         seq(
           optional($._modifiers),
-          choice('def', alias($._var_names_keyword, 'var')),
+          choice('def', varNamesKeyword($)),
           $._multi_assignment_tail,
         ),
         seq($._modifiers, $._modified_multi_assignment_tail),
@@ -3452,13 +3482,15 @@ module.exports = grammar({
     // and with two aliases it printed as a named node.
     _missing_value: _ => token(/[^\s\S]/),
 
+    // Each name takes `def`, `var`, `val` or a type before it, Apache's
+    // `typeNamePair` and `keyedPair`.
     _typed_multi_assignment_declarator: $ => seq(
-      field('type', $._type),
+      multiAssignmentMarker($),
       field('name', $.identifier),
     ),
 
     _rest_multi_assignment_declarator: $ => seq(
-      optional(field('type', $._type)),
+      optional(multiAssignmentMarker($)),
       '*',
       field('name', $.identifier),
     ),
@@ -3466,7 +3498,7 @@ module.exports = grammar({
     _keyed_multi_assignment_declarator: $ => seq(
       field('key', $.identifier),
       ':',
-      optional(field('type', $._type)),
+      optional(multiAssignmentMarker($)),
       field('name', $.identifier),
     ),
 
@@ -4770,9 +4802,15 @@ module.exports = grammar({
     // reduction of its own: tree-sitter skips the step from a name to an
     // expression only in a state that has no other action, and a call with
     // names for arguments took a fifth more reductions.
+    // Where the name may also be the keyword `var` or `val`, in the
+    // arguments of an enum's first constant, the scanner has read past the
+    // word to tell the two apart, and the token spans it
+    // (`enum E { A(val -> val) }`, §6.17).
     _bare_lambda_expression: $ => prec.right(PREC.LAMBDA, seq(
-      $._bare_lambda_start,
-      field('parameters', $.identifier),
+      choice(
+        seq($._bare_lambda_start, field('parameters', $.identifier)),
+        field('parameters', alias($._contextual_key, $.identifier)),
+      ),
       '->',
       lambdaBody($, true),
     )),

@@ -162,6 +162,7 @@
   "record"
   "def"
   "var"
+  "val"
   "package"
   "import"
   "pipeline"
