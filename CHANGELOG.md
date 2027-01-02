@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- `tags.scm` tags a method with a quoted name (`def "should fail"() { }`)
+  with the name as written, quotes included. Such methods, which are how
+  Spock names its tests, had no tag. (#161)
+
 ## [0.9.0] - 2026-12-16
 
 ### Added

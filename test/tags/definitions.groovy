@@ -22,3 +22,12 @@ interface Greeter { default String greet() { 'hi' }; int count }
 
 private <T> first(List<T> xs) { xs }; class First { }
 //          ^ definition.method
+
+def "should fail"() { 1 }; class Spec { }
+//  ^ definition.method
+
+def 'single quoted'() { 1 }; class Spec2 { }
+//  ^ definition.method
+
+class Spec3 { def "adds #a"(int b) { b }; int c }
+//                ^ definition.method
