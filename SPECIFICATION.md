@@ -3720,11 +3720,14 @@ spaces, tabs, line escapes, line breaks, block and line comments:
                      `final`), with the names, `)` and `=` of
                      VAR_NAMES_KEYWORD; or `*` among the names of a
                      multi-assignment. Not, in a `for` header or after
-                     `final`, before `in` and, on its line, a loop's
-                     value: a name other than `in`, a
-                     digit, a quote, `[` or `(` (`for (var in xs)`
-                     loops over `var`, `for (var in in xs)` and
-                     `for (var in : xs)` over `in`). Never
+                     `final`, before `in` and a loop's value: what
+                     IN_KEYWORD needs after it, except a second `in`
+                     with a value of its own (`for (var in xs)`,
+                     `for (var in[1])` and `for (var in -xs)` loop with
+                     `var`, `for (var in in xs)` and
+                     `for (var in : xs)` with `in`). After `final` the
+                     value starts on the line of `in`, as a line break
+                     ends the declaration `final var in`. Never
                      where JUMP_STATEMENT_END is valid, right after
                      `return`, `break` or `continue` on their line
                      (§6.23).
@@ -3925,6 +3928,9 @@ Known residuals, each an `ERROR` as before:
   (observed). After `String`, which a classic `for` may also read as
   an expression, the first `in` is the operator because a name follows
   it. The `:` form parses.
+- `for (final var in` with the loop's value on a later line, which Groovy
+  takes (observed): after `final` the scanner can't tell a `for` header
+  from the statement `final var in`, which a line break ends.
 - `yield(1, 2)`, which Groovy calls (observed): before `(` the word is
   the keyword unless `)` follows, so it is a `yield_statement` with an
   `ERROR` in its parentheses.

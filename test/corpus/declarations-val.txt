@@ -606,6 +606,117 @@ for (val in in xs) { }
     body: (block)))
 
 ==================================================
+val and var: a loop variable before in and any value
+==================================================
+
+for (val in[1]) { }
+for (var in/*c*/xs) { }
+for (val in(xs)) { }
+for (val in\
+  xs) { }
+for (val in
+  xs) { }
+for (val in -xs) { }
+for (var in ~xs) { }
+for (val in !xs) { }
+for (val in { 1 }) { }
+for (val in /a/) { }
+for (final val in-xs) { }
+for (val in in) { }
+for (val in in -xs) { }
+
+---
+
+(source_file
+  (for_in_statement
+    variable: (identifier)
+    value: (list_literal
+      (number_literal))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    (block_comment)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (parenthesized_expression
+      (identifier))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (unary_expression
+      operand: (identifier))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (unary_expression
+      operand: (identifier))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (unary_expression
+      operand: (identifier))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (closure
+      (expression_statement
+        (number_literal)))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (string_literal
+      (string_fragment))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (unary_expression
+      operand: (identifier))
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (identifier)
+    body: (block))
+  (for_in_statement
+    variable: (identifier)
+    value: (unary_expression
+      operand: (identifier))
+    body: (block)))
+
+==================================================
+final val in: a line break ends the declaration
+==================================================
+
+final val in
+xs
+final var in
+-1
+
+---
+
+(source_file
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)))
+  (expression_statement
+    (identifier))
+  (local_variable_declaration
+    (variable_declarator
+      name: (identifier)))
+  (expression_statement
+    (unary_expression
+      operand: (number_literal))))
+
+==================================================
 val and var: a method's name
 ==================================================
 

@@ -1675,7 +1675,8 @@ and later is read off `GroovyParser.g4`.
 | `yield ++y` | `(yield++)` called with `y` | `yield_statement` | the same as before |
 | `for (String in in xs)`, `for (int as in xs)` | loops over `in`, `as` | `ERROR` | `ERROR`: the first `in` is the operator, as a name follows it |
 | `yield(1, 2)` | a call | `ERROR` | `ERROR`: before `(` the word is the keyword |
-| `for (var in xs)` | a loop over `var` | `ERROR` | the loop |
+| `for (var in xs)`, `for (var in[1])`, `for (var in -xs)` | a loop over `var` | `ERROR` | the loop |
+| `for (final var in` then `xs)` on the next line | a loop over `var` | `ERROR` | `ERROR`: a line break ends the declaration `final var in` |
 | `int in(int x) { x }` where a statement starts | a method | `ERROR` | `ERROR`: before `(` the word is the operator, as in `a in (b)` |
 | `final var(x) { }` in a script | a method `var` | `ERROR` | the method |
 | `x = (b)` then `in` on the next line | two statements | a cast of `in` | two statements |

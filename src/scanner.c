@@ -2437,6 +2437,20 @@ typedef enum {
     EXPRESSION_AFTER_IN,
 } ExpressionAfter;
 
+// SPECIFICATION.md §6.16 — right after a `/` that opens no comment: whether
+// it opens a slashy string. After `in` no division may follow, so it does
+// as where an operand starts: one that starts with a space or runs across
+// lines (`x in / a/`), as Groovy's lexer reads it. After `yield` a space
+// keeps the division (`yield / 2`).
+static bool slashy_expression_follows(TSLexer *lexer, ExpressionAfter after) {
+    int32_t c = lexer->lookahead;
+    if (lexer->eof(lexer) || c == '=' || c == '/') {
+        return false;
+    }
+    return !is_whitespace(c)
+        || (after == EXPRESSION_AFTER_IN && slashy_operand_follows(lexer));
+}
+
 // SPECIFICATION.md §6.16 — whether an expression starts here, after
 // Groovy's trivia, line breaks and comments included after `in`: what
 // `in` needs after it to be a keyword, and `yield`, on its line. The
@@ -2465,17 +2479,7 @@ static bool expression_follows(
         }
         int32_t c = lexer->lookahead;
         if (slash) {
-            if (lexer->eof(lexer) || c == '=' || c == '/') {
-                return false;
-            }
-            // After `in` no division may follow, so the `/` opens a slashy
-            // string as where an operand starts: one that starts with a
-            // space or runs across lines (`x in / a/`), as Groovy's lexer
-            // reads it. After `yield` a space keeps the division
-            // (`yield / 2`).
-            return !is_whitespace(c)
-                || (after == EXPRESSION_AFTER_IN
-                    && slashy_operand_follows(lexer));
+            return slashy_expression_follows(lexer, after);
         }
         if (c == 'i') {
             return !instanceof_test_follows(lexer, no_close_ahead);
@@ -2617,23 +2621,37 @@ static bool names_after_paren_follow(TSLexer *lexer, bool no_close_ahead) {
 }
 
 // SPECIFICATION.md §6.16 — after `var` and `in`: whether the value of a
-// loop follows on the line, which makes `var` the loop's variable
-// (`for (var in xs)`). Otherwise `in` is the name that `var` declares
-// (`for (var in in xs)`, `for (var in : xs)`, `var in = 1`). Asked only in a
-// `for` header or after `final`: where a statement or a member of a type
-// starts, Groovy's `var in xs` declares `xs` with the type `in`.
-static bool loop_value_follows(TSLexer *lexer, bool no_close_ahead) {
-    if (!is_inline_space(lexer->lookahead)
-        || !skip_header_trivia(lexer, false, no_close_ahead, NULL, NULL)) {
+// loop follows, which makes `var` the loop's variable (`for (var in xs)`,
+// `for (var in[1])`, `for (var in -xs)`). Otherwise `in` is the name that
+// `var` declares (`for (var in : xs)`, `var in = 1`). A second `in` is the
+// operator when a value follows it (`for (var in in xs)` loops with `in`),
+// and the value otherwise (`for (var in in)`). Asked only in a `for` header
+// or after `final`: where a statement or a member of a type starts, Groovy's
+// `var in xs` declares `xs` with the type `in`. The value may start on a
+// later line only where `newlines` says so, as a line break ends the
+// declaration `final var in`.
+static bool loop_value_follows(
+    TSLexer *lexer,
+    bool newlines,
+    bool no_close_ahead
+) {
+    bool slash = false;
+    if (!skip_header_trivia(lexer, newlines, no_close_ahead, NULL, &slash)) {
         return false;
     }
-    int32_t c = lexer->lookahead;
-    if (is_identifier_start(c)) {
+    if (slash) {
+        return slashy_expression_follows(lexer, EXPRESSION_AFTER_IN);
+    }
+    if (is_line_break(lexer->lookahead)) {
+        return false;
+    }
+    if (is_identifier_start(lexer->lookahead)) {
         char word[sizeof "in"];
         unsigned len = read_word(lexer, word, sizeof word);
-        return !word_is(word, len, "in");
+        return !word_is(word, len, "in")
+            || !expression_follows(lexer, EXPRESSION_AFTER_IN, no_close_ahead);
     }
-    return c == '[' || c == '(' || is_literal_start(c);
+    return expression_follows(lexer, EXPRESSION_AFTER_IN, no_close_ahead);
 }
 
 // SPECIFICATION.md §6.16 — `var` declares the name that follows it, on
@@ -2681,7 +2699,9 @@ static bool scan_var(
                    && !valid_symbols[COMMAND_STATEMENT_START]
                    && (!valid_symbols[VAR_NAMES_KEYWORD]
                        || valid_symbols[DECLARATION_START])
-                   && loop_value_follows(lexer, no_close_ahead)) {
+                   && loop_value_follows(lexer,
+                                         valid_symbols[VAR_NAMES_KEYWORD],
+                                         no_close_ahead)) {
             return false;
         } else if (is_value_keyword(word, len, lexer->lookahead)
                    && !is_modifier_word(word, len)

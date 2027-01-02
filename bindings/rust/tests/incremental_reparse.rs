@@ -2125,6 +2125,7 @@ fn reparse_after_val_edits_matches_parse_from_scratch() {
             "val x = 1\nval (a, b) = l\ndef val = 2\nval.x()\n",
             "class C {\n  val x = 1\n  private val y\n  def val() { }\n  int z\n}\n",
             "for (val in xs) { }\nfor (val x in xs) { }\nfor (final var in l) { }\n",
+            "for (val in[1]) { }\nfor (var in\n  -xs) { }\nfor (val in in) { }\nfinal val in\nxs\n",
             "def m(val a, b) { val }\nf = (val a) -> a\nfoo val: 1, b: val\n",
             "def (val a, var *b) = l\nfinal val (c, d) = l\ndef val(e) { }\n",
             "enum E { A(val -> val), B(val) }\nenum F { ; F(val x) { } }\n",
