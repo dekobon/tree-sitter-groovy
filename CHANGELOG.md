@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   declaration of type `val`. The scanner decides it as it decides `var`
   (`SPECIFICATION.md` §6.16). Two external tokens are added, and no
   conflict; STATE_COUNT 7731 (from 7651), LARGE_STATE_COUNT 2957 (from
-  2731).
+  2731). (#123)
 
 ### Changed
 
@@ -26,14 +26,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
   multi-assignment (`def (def a, var b, val c) = l`,
   `def (k: val a) = m`, `def (a, var *b) = l`) are anonymous keywords, as
   in Groovy 6's `typeNamePair` and `keyedPair`. They were the `type` of the
-  name.
+  name. (#162)
 
 ### Fixed
 
-- `var` as a loop variable before `in` (`for (var in xs)`), as the name of
+- `var` as a loop variable before `in` (`for (var in xs)`,
+  `for (var in[1])`, `for (var in -xs)`), as the name of
   a method after `def`, `final` or a modifier (`def var() { }`,
   `final var(x) { }`), and as a lambda's parameter in the arguments of an
-  enum's first constant (`enum E { A(var -> var) }`). Each was an `ERROR`.
+  enum's first constant (`enum E { A(var -> var) }`). Each was an `ERROR`. (#162)
 
 ## [0.9.0] - 2026-12-16
 
