@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Fixed
+
+- `Package.swift` asks for SwiftTreeSitter 0.9.0 or later. It asked for
+  0.25.0, which does not exist, so the package did not resolve.
+
 ## [0.9.0] - 2026-12-16
 
 ### Added
